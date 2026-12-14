@@ -40,8 +40,7 @@ export default function CodingAssistant() {
     dailyLookups,
     lookupLimit,
     remainingLookups,
-    checkLookupAllowed,
-    recordLookup,
+    consumeLookup,
   } = useSubscription();
 
   const [gateModal, setGateModal] = useState<{
@@ -50,8 +49,8 @@ export default function CodingAssistant() {
     featureLabel: string;
   }>({ open: false, mode: 'signup_required', featureLabel: 'unlimited daily coding lookups' });
 
-  const enforceLookupGate = (featureLabel = 'unlimited daily coding lookups'): boolean => {
-    const res = checkLookupAllowed();
+  const enforceLookupGate = async (featureLabel = 'unlimited daily coding lookups'): Promise<boolean> => {
+    const res = await consumeLookup();
     if (!res.allowed && res.reason) {
       sendAnalyticsEvent('lookup_limit_reached', {
         reason: res.reason,
@@ -119,8 +118,7 @@ export default function CodingAssistant() {
     if (e) e.preventDefault();
     const queryToUse = directNpi || npiQuery;
     if (!queryToUse.trim()) return;
-    if (!enforceLookupGate('unlimited Provider NPI lookups')) return;
-    recordLookup();
+    if (!(await enforceLookupGate('unlimited Provider NPI lookups'))) return;
     trackEvent('npi_search_clicked', { query: queryToUse });
     trackCodingSearch('npi', queryToUse.trim());
     setIsNpiLoading(true);
@@ -436,8 +434,7 @@ export default function CodingAssistant() {
 
   const runAutoCoder = async (noteText: string) => {
     if (!noteText.trim()) return;
-    if (!enforceLookupGate('unlimited AI Auto-Coder runs')) return;
-    recordLookup();
+    if (!(await enforceLookupGate('unlimited AI Auto-Coder runs'))) return;
     trackEvent('ai_autocoder_clicked', { noteLength: noteText.length });
     trackCodingSearch('auto', noteText.slice(0, 80));
     setIsAutoLoading(true);
@@ -505,8 +502,7 @@ export default function CodingAssistant() {
     const rawQuery = (directCode ?? medNecQuery).replace(/^CPT\s*/i, '').trim().toUpperCase();
     const queryToUse = (rawQuery.match(/\b[A-Z0-9]{5}\b/) || [rawQuery])[0];
     if (!queryToUse) return;
-    if (!enforceLookupGate('unlimited Medicare LCD medical necessity checks')) return;
-    recordLookup();
+    if (!(await enforceLookupGate('unlimited Medicare LCD medical necessity checks'))) return;
     trackEvent('mednec_search_clicked', { code: queryToUse });
     trackCodingSearch('mednec', queryToUse);
 
@@ -533,8 +529,7 @@ export default function CodingAssistant() {
     if (e) e.preventDefault();
     const queryToUse = directQuery || dictQuery;
     if (!queryToUse.trim()) return;
-    if (!enforceLookupGate('unlimited CPT & ICD-10 code lookups')) return;
-    recordLookup();
+    if (!(await enforceLookupGate('unlimited CPT & ICD-10 code lookups'))) return;
     trackEvent('dictionary_search_clicked', { query: queryToUse });
     trackCodingSearch('dictionary', queryToUse.trim());
 
@@ -599,8 +594,7 @@ export default function CodingAssistant() {
     const c1 = (raw1.match(/\b[A-Z0-9]{5}\b/) || [raw1])[0];
     const c2 = (raw2.match(/\b[A-Z0-9]{5}\b/) || [raw2])[0];
     if (!c1) return;
-    if (!enforceLookupGate('unlimited NCCI bundling edit checks')) return;
-    recordLookup();
+    if (!(await enforceLookupGate('unlimited NCCI bundling edit checks'))) return;
     trackEvent('ncci_search_clicked', { code1: c1, code2: c2 });
     trackCodingSearch('ncci', c2 ? `${c1}+${c2}` : c1);
 

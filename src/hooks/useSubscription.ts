@@ -18,36 +18,6 @@ export interface SubscriptionInfo {
 
 export type GateReason = 'signup_required' | 'upgrade_required';
 
-function getTodayKey(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-}
-
-function readDailyCounter(storageKey: string): number {
-  if (typeof window === 'undefined') return 0;
-  try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return 0;
-    const parsed = JSON.parse(raw);
-    if (parsed.date === getTodayKey()) {
-      return Number(parsed.count) || 0;
-    }
-    return 0;
-  } catch {
-    return 0;
-  }
-}
-
-function incrementDailyCounter(storageKey: string): number {
-  if (typeof window === 'undefined') return 0;
-  const today = getTodayKey();
-  const next = readDailyCounter(storageKey) + 1;
-  try {
-    localStorage.setItem(storageKey, JSON.stringify({ date: today, count: next }));
-  } catch {}
-  return next;
-}
-
 function isSubscriptionActive(sub?: SubscriptionInfo | null): boolean {
   if (!sub) return false;
   if (sub.plan === 'free') return false;
@@ -57,7 +27,6 @@ function isSubscriptionActive(sub?: SubscriptionInfo | null): boolean {
     }
     return true;
   }
-  // Allow cancelled subscriptions to keep Pro access until current_period_end
   if (sub.status === 'cancelled' && sub.current_period_end) {
     return new Date(sub.current_period_end).getTime() > Date.now();
   }
@@ -75,16 +44,14 @@ export function useSubscription() {
   const [dailyPdfExports, setDailyPdfExports] = useState(0);
   const [dailyAiRuns, setDailyAiRuns] = useState(0);
 
-  const syncLocalCounters = useCallback(() => {
-    setDailyLookups(readDailyCounter('cp_daily_lookups'));
-    setDailyPdfExports(readDailyCounter('cp_daily_pdfs'));
-    setDailyAiRuns(readDailyCounter('cp_daily_ai_runs'));
-  }, []);
-
-  const fetchServerStatus = useCallback(async (accessToken: string) => {
+  const fetchServerUsageAndStatus = useCallback(async (accessToken?: string) => {
     try {
-      const res = await fetch('/api/subscription/status', {
-        headers: { Authorization: `Bearer ${accessToken}` },
+      const headers: Record<string, string> = {};
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+
+      const res = await fetch('/api/usage/check', {
+        method: 'GET',
+        headers,
         cache: 'no-store',
       });
       if (!res.ok) return;
@@ -92,13 +59,17 @@ export function useSubscription() {
       if (data?.subscription) {
         setSubscription(data.subscription);
       }
+      if (data?.usage) {
+        setDailyLookups(Number(data.usage.lookup) || 0);
+        setDailyPdfExports(Number(data.usage.pdf) || 0);
+        setDailyAiRuns(Number(data.usage.ai) || 0);
+      }
     } catch {
-      // Fall back silently to JWT app_metadata
+      // Non-fatal fallback
     }
   }, []);
 
   const refresh = useCallback(async () => {
-    syncLocalCounters();
     try {
       const { data: { session } } = await supabase.auth.getSession();
       const currentUser = session?.user ?? null;
@@ -106,19 +77,16 @@ export function useSubscription() {
 
       if (currentUser) {
         const metaSub = currentUser.app_metadata?.subscription as SubscriptionInfo | undefined;
-        if (metaSub) {
-          setSubscription(metaSub);
-        }
-        if (session?.access_token) {
-          await fetchServerStatus(session.access_token);
-        }
+        if (metaSub) setSubscription(metaSub);
       } else {
         setSubscription({ plan: 'free', status: 'inactive' });
       }
+
+      await fetchServerUsageAndStatus(session?.access_token);
     } finally {
       setLoading(false);
     }
-  }, [fetchServerStatus, syncLocalCounters]);
+  }, [fetchServerUsageAndStatus]);
 
   useEffect(() => {
     refresh();
@@ -129,18 +97,16 @@ export function useSubscription() {
       if (u) {
         const metaSub = u.app_metadata?.subscription as SubscriptionInfo | undefined;
         if (metaSub) setSubscription(metaSub);
-        if (session?.access_token) {
-          fetchServerStatus(session.access_token);
-        }
       } else {
         setSubscription({ plan: 'free', status: 'inactive' });
       }
+      fetchServerUsageAndStatus(session?.access_token);
     });
 
     return () => {
       listener.subscription.unsubscribe();
     };
-  }, [refresh, fetchServerStatus]);
+  }, [refresh, fetchServerUsageAndStatus]);
 
   const isPro = isSubscriptionActive(subscription);
   const lookupLimit = isPro
@@ -149,77 +115,80 @@ export function useSubscription() {
       ? FREE_DAILY_LOOKUP_LIMIT
       : ANON_DAILY_LOOKUP_LIMIT;
 
-  const checkLookupAllowed = useCallback((): {
-    allowed: boolean;
-    reason?: GateReason;
-    used: number;
-    limit: number;
-  } => {
-    const used = readDailyCounter('cp_daily_lookups');
-    if (isPro) return { allowed: true, used, limit: Infinity };
+  /**
+   * Server-side tamper-proof check & consume (survives Incognito / Private windows & cleared storage).
+   */
+  const consumeQuota = useCallback(
+    async (kind: 'lookup' | 'pdf' | 'ai'): Promise<{
+      allowed: boolean;
+      reason?: GateReason;
+      used: number;
+      limit: number;
+    }> => {
+      if (isPro) {
+        return { allowed: true, used: 0, limit: Infinity };
+      }
 
-    if (!user && used >= ANON_DAILY_LOOKUP_LIMIT) {
-      return {
-        allowed: false,
-        reason: 'signup_required',
-        used,
-        limit: ANON_DAILY_LOOKUP_LIMIT,
-      };
-    }
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (session?.access_token) {
+          headers.Authorization = `Bearer ${session.access_token}`;
+        }
 
-    if (user && used >= FREE_DAILY_LOOKUP_LIMIT) {
-      return {
-        allowed: false,
-        reason: 'upgrade_required',
-        used,
-        limit: FREE_DAILY_LOOKUP_LIMIT,
-      };
-    }
+        const res = await fetch('/api/usage/check', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ kind, consume: true }),
+          cache: 'no-store',
+        });
 
-    return { allowed: true, used, limit: lookupLimit };
-  }, [isPro, user, lookupLimit]);
+        const data = await res.json();
+        if (res.ok && typeof data?.allowed === 'boolean') {
+          if (typeof data.used === 'number') {
+            if (kind === 'lookup') setDailyLookups(data.used);
+            if (kind === 'pdf') setDailyPdfExports(data.used);
+            if (kind === 'ai') setDailyAiRuns(data.used);
+          }
+          if (data.isPro) {
+            return { allowed: true, used: 0, limit: Infinity };
+          }
+          return {
+            allowed: data.allowed,
+            reason: data.reason,
+            used: data.used ?? 0,
+            limit: data.limit ?? lookupLimit,
+          };
+        }
+      } catch (err) {
+        console.warn('[useSubscription] Server quota check fallback:', err);
+      }
 
-  const recordLookup = useCallback(() => {
-    const next = incrementDailyCounter('cp_daily_lookups');
-    setDailyLookups(next);
-    return next;
-  }, []);
+      // Safe fallback if offline/network hiccup
+      const currentUsed = kind === 'lookup' ? dailyLookups : kind === 'pdf' ? dailyPdfExports : dailyAiRuns;
+      const fallbackLimit =
+        kind === 'lookup'
+          ? user ? FREE_DAILY_LOOKUP_LIMIT : ANON_DAILY_LOOKUP_LIMIT
+          : user ? 1 : 0;
 
-  const checkPdfExportAllowed = useCallback((): { allowed: boolean; reason?: GateReason } => {
-    if (isPro) return { allowed: true };
-    if (!user) return { allowed: false, reason: 'signup_required' };
-    const used = readDailyCounter('cp_daily_pdfs');
-    if (used >= FREE_DAILY_PDF_LIMIT) {
-      return { allowed: false, reason: 'upgrade_required' };
-    }
-    return { allowed: true };
-  }, [isPro, user]);
-
-  const recordPdfExport = useCallback(() => {
-    const next = incrementDailyCounter('cp_daily_pdfs');
-    setDailyPdfExports(next);
-    return next;
-  }, []);
+      if (currentUsed >= fallbackLimit) {
+        return {
+          allowed: false,
+          reason: user ? 'upgrade_required' : 'signup_required',
+          used: currentUsed,
+          limit: fallbackLimit,
+        };
+      }
+      return { allowed: true, used: currentUsed + 1, limit: fallbackLimit };
+    },
+    [isPro, user, lookupLimit, dailyLookups, dailyPdfExports, dailyAiRuns]
+  );
 
   const checkEdiExportAllowed = useCallback((): { allowed: boolean; reason?: GateReason } => {
     if (isPro) return { allowed: true };
     if (!user) return { allowed: false, reason: 'signup_required' };
     return { allowed: false, reason: 'upgrade_required' };
   }, [isPro, user]);
-
-  const checkAiAutofillAllowed = useCallback((): { allowed: boolean; reason?: GateReason } => {
-    if (isPro) return { allowed: true };
-    if (!user) return { allowed: false, reason: 'signup_required' };
-    const used = readDailyCounter('cp_daily_ai_runs');
-    if (used >= 1) return { allowed: false, reason: 'upgrade_required' };
-    return { allowed: true };
-  }, [isPro, user]);
-
-  const recordAiAutofill = useCallback(() => {
-    const next = incrementDailyCounter('cp_daily_ai_runs');
-    setDailyAiRuns(next);
-    return next;
-  }, []);
 
   return {
     user,
@@ -231,13 +200,10 @@ export function useSubscription() {
     remainingLookups: isPro ? Infinity : Math.max(0, lookupLimit - dailyLookups),
     dailyPdfExports,
     dailyAiRuns,
-    checkLookupAllowed,
-    recordLookup,
-    checkPdfExportAllowed,
-    recordPdfExport,
+    consumeLookup: () => consumeQuota('lookup'),
+    consumePdfExport: () => consumeQuota('pdf'),
+    consumeAiAutofill: () => consumeQuota('ai'),
     checkEdiExportAllowed,
-    checkAiAutofillAllowed,
-    recordAiAutofill,
     refresh,
   };
 }

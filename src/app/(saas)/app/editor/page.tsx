@@ -448,11 +448,9 @@ Prior Auth: PA-2026-88421`;
 export default function App() {
   const {
     isPro,
-    checkPdfExportAllowed,
-    recordPdfExport,
+    consumePdfExport,
     checkEdiExportAllowed,
-    checkAiAutofillAllowed,
-    recordAiAutofill,
+    consumeAiAutofill,
   } = useSubscription();
 
   const [upgradeGate, setUpgradeGate] = useState<{
@@ -966,7 +964,6 @@ const [isSaving, setIsSaving] = useState(false);
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         showToast('PDF exported!', 'success');
-        recordPdfExport();
         logActivity('export_pdf');
       } catch (e) {
         showToast('Error exporting PDF', 'error');
@@ -1018,7 +1015,7 @@ const [isSaving, setIsSaving] = useState(false);
         return;
       }
     } else {
-      const check = checkPdfExportAllowed();
+      const check = await consumePdfExport();
       if (!check.allowed && check.reason) {
         trackEvent('pdf_export_gated', { reason: check.reason });
         setUpgradeGate({
@@ -1053,7 +1050,7 @@ const [isSaving, setIsSaving] = useState(false);
   }, []);
 
   const handleAiExtract = useCallback(async (text: string, base64Pdf?: string) => {
-    const check = checkAiAutofillAllowed();
+    const check = await consumeAiAutofill();
     if (!check.allowed && check.reason) {
       trackEvent('ai_autofill_gated', { reason: check.reason });
       setShowAiModal(false);
@@ -1064,7 +1061,6 @@ const [isSaving, setIsSaving] = useState(false);
       });
       return;
     }
-    recordAiAutofill();
     trackEvent('ai_autofill_file_dropped', { isPdf: !!base64Pdf });
     trackAiAutofillTriggered(base64Pdf ? 'file' : 'text');
     setIsAutofilling(true);
