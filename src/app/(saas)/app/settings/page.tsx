@@ -4,13 +4,19 @@ import React, { useState, useEffect } from 'react';
 import * as Icon from 'react-feather';
 import RuleBuilder from '../rules/page';
 import { 
+  supabase,
   getProviders, saveProvider, deleteProvider, ProviderRecord,
   getPatients, savePatient, deletePatient, PatientRecord 
 } from '@/api/supabase';
+import { useSubscription } from '@/hooks/useSubscription';
+import Link from 'next/link';
 import './Settings.css';
 
 export default function SettingsPage() {
-  const [activeTab, setActiveTab] = useState<'providers' | 'patients' | 'rules'>('providers');
+  const [activeTab, setActiveTab] = useState<'providers' | 'patients' | 'rules' | 'billing'>('providers');
+  const { subscription, isPro, refresh: refreshSub } = useSubscription();
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [billingMessage, setBillingMessage] = useState<string | null>(null);
   
   // Providers State
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
@@ -23,8 +29,35 @@ export default function SettingsPage() {
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    loadData();
+    if (activeTab === 'providers' || activeTab === 'patients') {
+      loadData();
+    }
   }, [activeTab]);
+
+  const handleCancelSubscription = async () => {
+    if (!confirm('Cancel your ClaimPilot Pro subscription? You will keep Pro access through the end of your current billing period.')) {
+      return;
+    }
+    setBillingLoading(true);
+    setBillingMessage(null);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Please sign in again.');
+      const res = await fetch('/api/paypal/cancel-subscription', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not cancel subscription');
+      await supabase.auth.refreshSession();
+      await refreshSub();
+      setBillingMessage('Your subscription has been cancelled. You will not be billed again.');
+    } catch (err: any) {
+      setBillingMessage(err.message || 'Cancellation failed');
+    } finally {
+      setBillingLoading(false);
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -95,6 +128,12 @@ export default function SettingsPage() {
           onClick={() => setActiveTab('rules')}
         >
           <Icon.Shield size={18} /> Custom Payer Rules
+        </button>
+        <button 
+          className={`settings-tab ${activeTab === 'billing' ? 'active' : ''}`}
+          onClick={() => setActiveTab('billing')}
+        >
+          <Icon.CreditCard size={18} /> Billing &amp; Subscription
         </button>
       </div>
 
@@ -405,6 +444,111 @@ export default function SettingsPage() {
       {activeTab === 'rules' && (
         <div className="settings-content" style={{ marginTop: '-32px' }}>
           <RuleBuilder />
+        </div>
+      )}
+
+      {activeTab === 'billing' && (
+        <div className="settings-content">
+          <div className="glass-card settings-card" style={{ maxWidth: '680px' }}>
+            <h3 style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+              <Icon.CreditCard size={20} color="#60a5fa" />
+              Subscription &amp; Billing (PayPal)
+            </h3>
+
+            <div style={{
+              padding: '18px',
+              borderRadius: '12px',
+              background: isPro ? 'rgba(16, 185, 129, 0.1)' : 'rgba(59, 130, 246, 0.08)',
+              border: isPro ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(59, 130, 246, 0.25)',
+              marginBottom: '20px',
+            }}>
+              <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginBottom: '4px' }}>CURRENT PLAN</div>
+              <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                {isPro
+                  ? subscription.plan === 'pro_annual'
+                    ? 'ClaimPilot Pro — Annual ($240/yr)'
+                    : 'ClaimPilot Pro — Monthly ($29/mo)'
+                  : 'Free Plan (5 lookups/day)'}
+                <span style={{
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  background: isPro ? '#10b981' : '#334155',
+                  color: isPro ? '#022c22' : '#cbd5e1',
+                  textTransform: 'uppercase',
+                }}>
+                  {subscription.status === 'active' ? 'ACTIVE' : subscription.status.toUpperCase()}
+                </span>
+              </div>
+
+              {subscription.current_period_end && (
+                <div style={{ fontSize: '0.86rem', color: '#cbd5e1', marginTop: '8px' }}>
+                  {subscription.status === 'cancelled' ? 'Pro access ends on: ' : 'Next renewal date: '}
+                  <strong>{new Date(subscription.current_period_end).toLocaleDateString()}</strong>
+                </div>
+              )}
+
+              {subscription.paypal_subscription_id && (
+                <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '6px' }}>
+                  PayPal Subscription ID: <code>{subscription.paypal_subscription_id}</code>
+                </div>
+              )}
+            </div>
+
+            {billingMessage && (
+              <div style={{
+                padding: '12px 14px',
+                borderRadius: '8px',
+                background: 'rgba(59, 130, 246, 0.12)',
+                border: '1px solid rgba(59, 130, 246, 0.35)',
+                color: '#e2e8f0',
+                fontSize: '0.88rem',
+                marginBottom: '16px',
+              }}>
+                {billingMessage}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+              {!isPro ? (
+                <Link
+                  href="/pricing"
+                  className="btn-primary"
+                  style={{
+                    textDecoration: 'none',
+                    padding: '11px 20px',
+                    borderRadius: '8px',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                  }}
+                >
+                  <Icon.Zap size={16} /> Upgrade to ClaimPilot Pro ($29/mo or $240/yr)
+                </Link>
+              ) : (
+                subscription.status === 'active' && (
+                  <button
+                    type="button"
+                    disabled={billingLoading}
+                    onClick={handleCancelSubscription}
+                    style={{
+                      padding: '10px 18px',
+                      borderRadius: '8px',
+                      border: '1px solid rgba(239, 68, 68, 0.45)',
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      color: '#fca5a5',
+                      fontWeight: 600,
+                      cursor: billingLoading ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {billingLoading ? 'Cancelling...' : 'Cancel PayPal Subscription'}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

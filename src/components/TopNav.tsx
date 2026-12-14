@@ -2,7 +2,7 @@
 import React, { useState, useEffect, startTransition } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { Menu, X, Grid, Edit3, Activity, FileText, Settings, LogOut, LogIn } from 'react-feather';
+import { Menu, X, Grid, Edit3, Activity, FileText, Settings, LogOut, LogIn, Award } from 'react-feather';
 import { supabase } from '@/api/supabase';
 import { trackEvent } from '@/utils/analytics';
 import './TopNav.css';
@@ -94,6 +94,10 @@ export default function TopNav() {
           <Link href="/blog" className={`topnav-link ${pathname === '/blog' || pathname.startsWith('/blog/') ? 'active' : ''}`} onClick={closeMenu}>
             <FileText size={16} />
             <span>Guides</span>
+          </Link>
+          <Link href="/pricing" className={`topnav-link ${pathname === '/pricing' ? 'active' : ''}`} onClick={closeMenu}>
+            <Award size={16} />
+            <span>Pricing</span>
           </Link>
 
           {user && (

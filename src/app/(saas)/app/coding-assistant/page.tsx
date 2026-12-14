@@ -8,6 +8,8 @@ import { verifyNpi, type NpiResult } from '@/api/nppes';
 import { supabase, verifyCptCode, verifyIcdCode, getFeeSchedule, getCodeEnrichment, type CodeEnrichment, searchCodeDictionary, checkCodePair, getNcciConflictsForCode, getMedicalNecessity, logActivity } from '@/api/supabase';
 import { extractTextFromPdf } from '@/pdfTextExtractor';
 import { trackEvent as sendAnalyticsEvent, trackCodingSearch, trackSendToClaimEditor } from '@/utils/analytics';
+import { useSubscription, type GateReason } from '@/hooks/useSubscription';
+import UpgradeModal from '@/components/UpgradeModal';
 import './CodingAssistant.css';
 
 function ProgressiveAutoCoderText() {
@@ -32,26 +34,38 @@ function ProgressiveAutoCoderText() {
 
 export default function CodingAssistant() {
   const searchParams = useSearchParams();
+  const {
+    user: subUser,
+    isPro,
+    dailyLookups,
+    lookupLimit,
+    remainingLookups,
+    checkLookupAllowed,
+    recordLookup,
+  } = useSubscription();
 
-  const [anonSearchCount, setAnonSearchCount] = useState(0);
-  const [dismissedSignupBanner, setDismissedSignupBanner] = useState(false);
+  const [gateModal, setGateModal] = useState<{
+    open: boolean;
+    mode: GateReason;
+    featureLabel: string;
+  }>({ open: false, mode: 'signup_required', featureLabel: 'unlimited daily coding lookups' });
 
-  useEffect(() => {
-    try {
-      const c = parseInt(localStorage.getItem('ca_anon_searches') || '0', 10);
-      if (!isNaN(c)) setAnonSearchCount(c);
-    } catch {}
-  }, []);
+  const enforceLookupGate = (featureLabel = 'unlimited daily coding lookups'): boolean => {
+    const res = checkLookupAllowed();
+    if (!res.allowed && res.reason) {
+      sendAnalyticsEvent('lookup_limit_reached', {
+        reason: res.reason,
+        used: res.used,
+        limit: res.limit,
+      });
+      setGateModal({ open: true, mode: res.reason, featureLabel });
+      return false;
+    }
+    return true;
+  };
 
   const trackEvent = (eventName: string, params: Record<string, any> = {}) => {
     sendAnalyticsEvent(eventName, params);
-    if (eventName.endsWith('_search_clicked') || eventName === 'ai_autocoder_clicked') {
-      try {
-        const nextCount = (parseInt(localStorage.getItem('ca_anon_searches') || '0', 10) || 0) + 1;
-        localStorage.setItem('ca_anon_searches', String(nextCount));
-        setAnonSearchCount(nextCount);
-      } catch {}
-    }
   };
 
   const [activeTab, setActiveTab] = useState<'dictionary' | 'ncci' | 'auto' | 'mednec' | 'npi'>('dictionary');
@@ -104,8 +118,10 @@ export default function CodingAssistant() {
   const handleNpiSearch = async (e?: React.FormEvent, directNpi?: string) => {
     if (e) e.preventDefault();
     const queryToUse = directNpi || npiQuery;
-    trackEvent('npi_search_clicked', { query: queryToUse });
     if (!queryToUse.trim()) return;
+    if (!enforceLookupGate('unlimited Provider NPI lookups')) return;
+    recordLookup();
+    trackEvent('npi_search_clicked', { query: queryToUse });
     trackCodingSearch('npi', queryToUse.trim());
     setIsNpiLoading(true);
     setNpiError('');
@@ -420,6 +436,8 @@ export default function CodingAssistant() {
 
   const runAutoCoder = async (noteText: string) => {
     if (!noteText.trim()) return;
+    if (!enforceLookupGate('unlimited AI Auto-Coder runs')) return;
+    recordLookup();
     trackEvent('ai_autocoder_clicked', { noteLength: noteText.length });
     trackCodingSearch('auto', noteText.slice(0, 80));
     setIsAutoLoading(true);
@@ -486,8 +504,10 @@ export default function CodingAssistant() {
     if (e) e.preventDefault();
     const rawQuery = (directCode ?? medNecQuery).replace(/^CPT\s*/i, '').trim().toUpperCase();
     const queryToUse = (rawQuery.match(/\b[A-Z0-9]{5}\b/) || [rawQuery])[0];
-    trackEvent('mednec_search_clicked', { code: queryToUse });
     if (!queryToUse) return;
+    if (!enforceLookupGate('unlimited Medicare LCD medical necessity checks')) return;
+    recordLookup();
+    trackEvent('mednec_search_clicked', { code: queryToUse });
     trackCodingSearch('mednec', queryToUse);
 
     setIsMedNecLoading(true);
@@ -512,8 +532,10 @@ export default function CodingAssistant() {
   const handleDictSearch = async (e?: React.FormEvent, directQuery?: string) => {
     if (e) e.preventDefault();
     const queryToUse = directQuery || dictQuery;
-    trackEvent('dictionary_search_clicked', { query: queryToUse });
     if (!queryToUse.trim()) return;
+    if (!enforceLookupGate('unlimited CPT & ICD-10 code lookups')) return;
+    recordLookup();
+    trackEvent('dictionary_search_clicked', { query: queryToUse });
     trackCodingSearch('dictionary', queryToUse.trim());
 
     setIsDictLoading(true);
@@ -576,8 +598,10 @@ export default function CodingAssistant() {
     const raw2 = (directCode2 !== undefined ? directCode2 : code2).replace(/^CPT\s*/i, '').trim().toUpperCase();
     const c1 = (raw1.match(/\b[A-Z0-9]{5}\b/) || [raw1])[0];
     const c2 = (raw2.match(/\b[A-Z0-9]{5}\b/) || [raw2])[0];
-    trackEvent('ncci_search_clicked', { code1: c1, code2: c2 });
     if (!c1) return;
+    if (!enforceLookupGate('unlimited NCCI bundling edit checks')) return;
+    recordLookup();
+    trackEvent('ncci_search_clicked', { code1: c1, code2: c2 });
     trackCodingSearch('ncci', c2 ? `${c1}+${c2}` : c1);
 
     setIsNcciLoading(true);
@@ -646,66 +670,93 @@ export default function CodingAssistant() {
         </button>
       </div>
 
-      {!currentUser && anonSearchCount >= 3 && !dismissedSignupBanner && (
-        <div
-          style={{
-            marginBottom: '22px',
-            padding: '14px 18px',
-            borderRadius: '12px',
-            background: 'linear-gradient(135deg, rgba(37, 99, 235, 0.16), rgba(16, 185, 129, 0.12))',
-            border: '1px solid rgba(59, 130, 246, 0.4)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '12px'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '240px' }}>
-            <Icon.Award size={22} color="#60a5fa" style={{ flexShrink: 0 }} />
-            <div style={{ fontSize: '0.9rem', color: '#e2e8f0' }}>
-              <strong style={{ color: '#fff' }}>You&apos;ve run {anonSearchCount} coding lookups today!</strong>{' '}
-              Create a free account in 10 seconds to save your favorite CPT/ICD-10 codes, sync CMS-1500 claims across devices, and unlock unlimited scrubbing.
+      {/* Daily Usage / Pro Plan Status Bar */}
+      <div
+        style={{
+          marginBottom: '22px',
+          padding: '12px 18px',
+          borderRadius: '12px',
+          background: isPro
+            ? 'rgba(16, 185, 129, 0.1)'
+            : remainingLookups === 0
+              ? 'rgba(239, 68, 68, 0.12)'
+              : 'rgba(37, 99, 235, 0.1)',
+          border: isPro
+            ? '1px solid rgba(16, 185, 129, 0.35)'
+            : remainingLookups === 0
+              ? '1px solid rgba(239, 68, 68, 0.4)'
+              : '1px solid rgba(59, 130, 246, 0.32)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px',
+        }}
+      >
+        {isPro ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: '#a7f3d0' }}>
+            <Icon.Award size={18} color="#10b981" />
+            <span><strong style={{ color: '#fff' }}>ClaimPilot Pro Active</strong> — Unlimited daily CPT, ICD-10, NCCI &amp; Medicare LCD lookups unlocked.</span>
+          </div>
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: '#e2e8f0', flex: 1, minWidth: '220px' }}>
+              <Icon.Zap size={18} color={remainingLookups === 0 ? '#f87171' : '#60a5fa'} style={{ flexShrink: 0 }} />
+              <span>
+                {remainingLookups === 0 ? (
+                  <>
+                    <strong style={{ color: '#fca5a5' }}>Daily free limit reached ({dailyLookups}/{lookupLimit}).</strong>{' '}
+                    {!subUser
+                      ? 'Sign in free for 5 lookups/day, or go Pro for unlimited access.'
+                      : 'Upgrade to ClaimPilot Pro for unlimited lookups & EDI exports.'}
+                  </>
+                ) : (
+                  <>
+                    <strong style={{ color: '#fff' }}>{remainingLookups} of {lookupLimit}</strong> free daily lookups remaining{' '}
+                    {!subUser ? '(Guest Mode — sign in free for 5/day).' : '(Free Plan).'}
+                  </>
+                )}
+              </span>
             </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              type="button"
-              onClick={() => {
-                trackEvent('power_user_signup_clicked');
-                router.push('/login?mode=signup&redirect=/app/coding-assistant');
-              }}
-              style={{
-                background: '#3b82f6',
-                color: '#fff',
-                border: 'none',
-                borderRadius: '8px',
-                padding: '8px 16px',
-                fontSize: '0.85rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              Create Free Account →
-            </button>
-            <button
-              type="button"
-              onClick={() => setDismissedSignupBanner(true)}
-              title="Dismiss"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#94a3b8',
-                cursor: 'pointer',
-                padding: '4px'
-              }}
-            >
-              <Icon.X size={16} />
-            </button>
-          </div>
-        </div>
-      )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {!subUser && (
+                <button
+                  type="button"
+                  onClick={() => setGateModal({ open: true, mode: 'signup_required', featureLabel: '5 free daily lookups' })}
+                  style={{
+                    background: 'rgba(59, 130, 246, 0.2)',
+                    color: '#bfdbfe',
+                    border: '1px solid rgba(59, 130, 246, 0.45)',
+                    borderRadius: '8px',
+                    padding: '7px 14px',
+                    fontSize: '0.83rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Sign In Free (5/day)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setGateModal({ open: true, mode: 'upgrade_required', featureLabel: 'unlimited daily coding lookups' })}
+                style={{
+                  background: '#2563eb',
+                  color: '#fff',
+                  border: 'none',
+                  borderRadius: '8px',
+                  padding: '7px 14px',
+                  fontSize: '0.83rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Go Pro — Unlimited →
+              </button>
+            </div>
+          </>
+        )}
+      </div>
 
       {activeTab === 'dictionary' && (
         <div className="ca-tab-content">
@@ -1469,6 +1520,13 @@ export default function CodingAssistant() {
         </div>
       )}
 
+      <UpgradeModal
+        isOpen={gateModal.open}
+        onClose={() => setGateModal((prev) => ({ ...prev, open: false }))}
+        mode={gateModal.mode}
+        featureLabel={gateModal.featureLabel}
+        returnPath="/app/coding-assistant"
+      />
     </div>
   );
 }

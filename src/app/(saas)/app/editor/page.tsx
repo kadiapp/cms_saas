@@ -15,6 +15,8 @@ import { verifyNpi, type NpiResult } from '@/api/nppes';
 import { verifyIcdCode, verifyCptCode, extractClaimFromText, supabase, saveClaim, getUserClaims, deleteClaim, getClaimById, getPayerRules, getProviders, getPatients, logActivity, type CodeResult, type SavedClaim, type ProviderRecord, type PatientRecord } from '@/api/supabase';
 import { preScrubClaim } from '@/api/clearinghouse';
 import { trackEvent as sendAnalyticsEvent, trackClaimScrubbed, trackClaimExported, trackAiAutofillTriggered } from '@/utils/analytics';
+import { useSubscription, FREE_MAX_SAVED_CLAIMS, type GateReason } from '@/hooks/useSubscription';
+import UpgradeModal from '@/components/UpgradeModal';
 
 // ============================================================
 // Tiny icon components (inline SVG)
@@ -444,6 +446,21 @@ Prior Auth: PA-2026-88421`;
 // Main App
 // ============================================================
 export default function App() {
+  const {
+    isPro,
+    checkPdfExportAllowed,
+    recordPdfExport,
+    checkEdiExportAllowed,
+    checkAiAutofillAllowed,
+    recordAiAutofill,
+  } = useSubscription();
+
+  const [upgradeGate, setUpgradeGate] = useState<{
+    open: boolean;
+    mode: GateReason;
+    featureLabel: string;
+  }>({ open: false, mode: 'signup_required', featureLabel: 'ClaimPilot Pro features' });
+
   const trackEvent = (eventName: string, params: Record<string, any> = {}) => {
     sendAnalyticsEvent(eventName, params);
   };
@@ -714,6 +731,15 @@ const [isSaving, setIsSaving] = useState(false);
         setShowSignupModal(true);
         return;
       }
+
+      if (!isPro && !currentClaimId && savedClaims.length >= FREE_MAX_SAVED_CLAIMS) {
+        setUpgradeGate({
+          open: true,
+          mode: 'upgrade_required',
+          featureLabel: 'unlimited cloud-saved CMS-1500 claims',
+        });
+        return;
+      }
       
       const patientName = `${form.patientLastName || 'Unknown'}, ${form.patientFirstName || 'Patient'}`;
       const newId = await saveClaim(user.id, patientName, form, currentClaimId);
@@ -903,7 +929,7 @@ const [isSaving, setIsSaving] = useState(false);
       // Track Scrub Event in GA4 & Clarity
       const allResults = [...localResults, ...chResults, ...advancedResults];
       const errCount = allResults.filter(r => r.status === 'error' || r.status === 'critical').length;
-      const warnCount = allResults.filter(r => r.status === 'warning').length;
+      const warnCount = allResults.filter(r => r.status === 'warn').length;
       trackClaimScrubbed({
         status: errCount > 0 ? 'errors' : warnCount > 0 ? 'warnings' : 'valid',
         errorCount: errCount,
@@ -940,6 +966,7 @@ const [isSaving, setIsSaving] = useState(false);
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
         showToast('PDF exported!', 'success');
+        recordPdfExport();
         logActivity('export_pdf');
       } catch (e) {
         showToast('Error exporting PDF', 'error');
@@ -979,6 +1006,30 @@ const [isSaving, setIsSaving] = useState(false);
     setIsSubmittingWaitlist(false);
   };
   const handleExportClick = async (type: 'PDF' | 'EDI') => {
+    if (type === 'EDI') {
+      const check = checkEdiExportAllowed();
+      if (!check.allowed && check.reason) {
+        trackEvent('edi_export_gated', { reason: check.reason });
+        setUpgradeGate({
+          open: true,
+          mode: check.reason,
+          featureLabel: 'ANSI 5010 EDI 837P electronic claim exports',
+        });
+        return;
+      }
+    } else {
+      const check = checkPdfExportAllowed();
+      if (!check.allowed && check.reason) {
+        trackEvent('pdf_export_gated', { reason: check.reason });
+        setUpgradeGate({
+          open: true,
+          mode: check.reason,
+          featureLabel: 'unlimited CMS-1500 PDF exports',
+        });
+        return;
+      }
+    }
+
     trackEvent(`export_${type.toLowerCase()}_clicked`, { format: type });
     trackClaimExported(type);
     const errors = validationResults.filter(r => r.status === 'error' || r.status === 'critical');
@@ -1002,6 +1053,18 @@ const [isSaving, setIsSaving] = useState(false);
   }, []);
 
   const handleAiExtract = useCallback(async (text: string, base64Pdf?: string) => {
+    const check = checkAiAutofillAllowed();
+    if (!check.allowed && check.reason) {
+      trackEvent('ai_autofill_gated', { reason: check.reason });
+      setShowAiModal(false);
+      setUpgradeGate({
+        open: true,
+        mode: check.reason,
+        featureLabel: 'unlimited AI Clinical Note Auto-Fill',
+      });
+      return;
+    }
+    recordAiAutofill();
     trackEvent('ai_autofill_file_dropped', { isPdf: !!base64Pdf });
     trackAiAutofillTriggered(base64Pdf ? 'file' : 'text');
     setIsAutofilling(true);
@@ -2616,6 +2679,13 @@ const [isSaving, setIsSaving] = useState(false);
           </div>
         </div>
       )}
+      <UpgradeModal
+        isOpen={upgradeGate.open}
+        onClose={() => setUpgradeGate((prev) => ({ ...prev, open: false }))}
+        mode={upgradeGate.mode}
+        featureLabel={upgradeGate.featureLabel}
+        returnPath="/app/editor"
+      />
     </div>
   </ValidationContext.Provider>
   );
