@@ -42,6 +42,7 @@ export function useSubscription() {
     status: 'inactive',
   });
   const [loading, setLoading] = useState(true);
+  const [paywallEnabled, setPaywallEnabled] = useState(false);
   const [dailyLookups, setDailyLookups] = useState(0);
   const [dailyPdfExports, setDailyPdfExports] = useState(0);
   const [dailyAiRuns, setDailyAiRuns] = useState(0);
@@ -58,6 +59,9 @@ export function useSubscription() {
       });
       if (!res.ok) return;
       const data = await res.json();
+      if (typeof data?.paywallEnabled === 'boolean') {
+        setPaywallEnabled(data.paywallEnabled);
+      }
       if (data?.subscription) {
         setSubscription(data.subscription);
       }
@@ -110,7 +114,9 @@ export function useSubscription() {
     };
   }, [refresh, fetchServerUsageAndStatus]);
 
-  const isPro = isSubscriptionActive(subscription);
+  const hasActivePaidPlan = isSubscriptionActive(subscription);
+  // When paywall is disabled globally, every tool is unlocked & free
+  const isPro = !paywallEnabled || hasActivePaidPlan;
   const lookupLimit = isPro
     ? Infinity
     : user
@@ -195,6 +201,8 @@ export function useSubscription() {
   return {
     user,
     subscription,
+    paywallEnabled,
+    hasActivePaidPlan,
     isPro,
     loading,
     dailyLookups,

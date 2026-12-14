@@ -36,6 +36,8 @@ export default function CodingAssistant() {
   const searchParams = useSearchParams();
   const {
     user: subUser,
+    paywallEnabled,
+    hasActivePaidPlan,
     isPro,
     dailyLookups,
     lookupLimit,
@@ -664,8 +666,8 @@ export default function CodingAssistant() {
         </button>
       </div>
 
-      {/* Daily Usage / Pro Plan Status Bar */}
-      {isPro ? (
+      {/* Daily Usage / Pro Plan Status Bar (hidden cleanly while Paid Plans are disabled in Admin) */}
+      {!paywallEnabled ? null : hasActivePaidPlan ? (
         <div
           style={{
             marginBottom: '22px',

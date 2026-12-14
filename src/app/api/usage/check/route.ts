@@ -5,6 +5,7 @@ import {
   getSupabaseAdmin,
   getUserSubscription,
 } from '@/lib/supabaseAdmin';
+import { getPaywallEnabled } from '@/app/api/admin/billing-toggle/route';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -86,6 +87,7 @@ async function countUsageToday(opts: {
  */
 export async function GET(request: Request) {
   try {
+    const paywallEnabled = await getPaywallEnabled();
     const user = await getAuthenticatedUser(request);
     const { iso: todayIso, dateKey } = getTodayUtcStart();
     const ipHash = getClientIpHash(request, dateKey);
@@ -97,9 +99,10 @@ export async function GET(request: Request) {
       isPro = isProActive(subscription);
     }
 
-    if (isPro) {
+    if (!paywallEnabled || isPro) {
       return NextResponse.json({
-        isPro: true,
+        paywallEnabled,
+        isPro,
         subscription,
         usage: { lookup: 0, pdf: 0, ai: 0 },
         limits: { lookup: 999999, pdf: 999999, ai: 999999 },
@@ -115,6 +118,7 @@ export async function GET(request: Request) {
     const tier = user ? 'free' : 'anon';
 
     return NextResponse.json({
+      paywallEnabled: true,
       isPro: false,
       subscription,
       usage: { lookup: lookupUsed, pdf: pdfUsed, ai: aiUsed },
@@ -137,6 +141,17 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   try {
+    const paywallEnabled = await getPaywallEnabled();
+    if (!paywallEnabled) {
+      return NextResponse.json({
+        allowed: true,
+        paywallEnabled: false,
+        isPro: false,
+        used: 0,
+        limit: 999999,
+      });
+    }
+
     const body = await request.json().catch(() => ({}));
     const kind: QuotaKind =
       body?.kind === 'pdf' || body?.kind === 'ai' ? body.kind : 'lookup';

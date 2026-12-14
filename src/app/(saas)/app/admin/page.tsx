@@ -11,6 +11,8 @@ const ADMIN_EMAIL = 'tayebcherifabdelkadermiloud@gmail.com';
 export default function AdminDashboard() {
   const router = useRouter();
   const [isAuthorized, setIsAuthorized] = useState<boolean | null>(null);
+  const [paywallEnabled, setPaywallEnabled] = useState<boolean>(false);
+  const [togglingPaywall, setTogglingPaywall] = useState<boolean>(false);
   const [waitlist, setWaitlist] = useState<any[]>([]);
   const [activities, setActivities] = useState<any[]>([]);
   const [stats, setStats] = useState({
@@ -41,6 +43,15 @@ export default function AdminDashboard() {
   };
 
   const fetchData = async () => {
+    // 0. Fetch current Paywall Master Switch status
+    try {
+      const pwRes = await fetch('/api/admin/billing-toggle', { cache: 'no-store' });
+      const pwData = await pwRes.json();
+      if (typeof pwData?.paywallEnabled === 'boolean') {
+        setPaywallEnabled(pwData.paywallEnabled);
+      }
+    } catch {}
+
     // 1. Fetch Waitlist
     const { data: waitlistData } = await supabase
       .from('clearinghouse_waitlist')
@@ -72,6 +83,30 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleTogglePaywall = async () => {
+    setTogglingPaywall(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Not signed in');
+      const nextValue = !paywallEnabled;
+      const res = await fetch('/api/admin/billing-toggle', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ enabled: nextValue }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to update setting');
+      setPaywallEnabled(Boolean(data.paywallEnabled));
+    } catch (err: any) {
+      alert(err.message || 'Could not toggle paid plans');
+    } finally {
+      setTogglingPaywall(false);
+    }
+  };
+
   if (isAuthorized === null) return <div style={{ padding: '2rem', textAlign: 'center' }}>Loading Admin Panel...</div>;
 
   if (isAuthorized === false) {
@@ -91,6 +126,74 @@ export default function AdminDashboard() {
       <div className="admin-header">
         <h1>Admin Dashboard</h1>
         <p>Monitor your SaaS performance, waitlist signups, and user milestones.</p>
+      </div>
+
+      {/* Master Paywall Switch */}
+      <div
+        className="glass-card"
+        style={{
+          marginBottom: '28px',
+          padding: '22px 24px',
+          borderRadius: '14px',
+          border: paywallEnabled
+            ? '2px solid rgba(16, 185, 129, 0.55)'
+            : '2px solid rgba(251, 191, 36, 0.5)',
+          background: paywallEnabled
+            ? 'rgba(16, 185, 129, 0.1)'
+            : 'rgba(245, 158, 11, 0.1)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '16px',
+        }}
+      >
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '6px' }}>
+            <h2 style={{ margin: 0, fontSize: '1.15rem', color: '#fff' }}>Paid Plans &amp; Lookup Limits</h2>
+            <span
+              style={{
+                fontSize: '0.74rem',
+                fontWeight: 800,
+                padding: '3px 10px',
+                borderRadius: '999px',
+                background: paywallEnabled ? '#10b981' : '#f59e0b',
+                color: '#020617',
+              }}
+            >
+              {paywallEnabled ? 'ACTIVE (CHARGING LIVE)' : 'PAUSED — ALL FREE MODE'}
+            </span>
+          </div>
+          <p style={{ margin: 0, fontSize: '0.9rem', color: '#cbd5e1' }}>
+            {paywallEnabled
+              ? '3 guest / 5 free-account daily limits + EDI/PDF gates + PayPal/Card checkout are LIVE across the site.'
+              : 'All tools (Coding Assistant, PDF, EDI 837P, AI Auto-Fill) are currently 100% FREE & UNLIMITED for all visitors.'}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          disabled={togglingPaywall}
+          onClick={handleTogglePaywall}
+          style={{
+            padding: '12px 22px',
+            borderRadius: '10px',
+            border: 'none',
+            background: paywallEnabled
+              ? '#ef4444'
+              : 'linear-gradient(90deg, #10b981 0%, #059669 100%)',
+            color: '#fff',
+            fontWeight: 800,
+            fontSize: '0.92rem',
+            cursor: togglingPaywall ? 'wait' : 'pointer',
+          }}
+        >
+          {togglingPaywall
+            ? 'Updating...'
+            : paywallEnabled
+              ? 'Disable Paid Plans (Make All Free)'
+              : 'Activate Paid Plans Now →'}
+        </button>
       </div>
 
       <div className="admin-stats-grid">

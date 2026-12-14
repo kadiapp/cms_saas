@@ -14,7 +14,7 @@ import './Settings.css';
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState<'providers' | 'patients' | 'rules' | 'billing'>('providers');
-  const { subscription, isPro, refresh: refreshSub } = useSubscription();
+  const { subscription, hasActivePaidPlan: isPro, refresh: refreshSub } = useSubscription();
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingMessage, setBillingMessage] = useState<string | null>(null);
   const [teamEmailsInput, setTeamEmailsInput] = useState('');

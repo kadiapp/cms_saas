@@ -13,7 +13,7 @@ import { trackEvent } from '@/utils/analytics';
 function PricingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, subscription, isPro, loading, refresh } = useSubscription();
+  const { user, subscription, hasActivePaidPlan: isPro, refresh } = useSubscription();
 
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
   const [verifying, setVerifying] = useState(false);
