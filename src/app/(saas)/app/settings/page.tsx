@@ -17,6 +17,48 @@ export default function SettingsPage() {
   const { subscription, isPro, refresh: refreshSub } = useSubscription();
   const [billingLoading, setBillingLoading] = useState(false);
   const [billingMessage, setBillingMessage] = useState<string | null>(null);
+  const [teamEmailsInput, setTeamEmailsInput] = useState('');
+  const [savingSeats, setSavingSeats] = useState(false);
+
+  useEffect(() => {
+    if (subscription?.team_member_emails?.length) {
+      setTeamEmailsInput(subscription.team_member_emails.join('\n'));
+    }
+  }, [subscription?.team_member_emails]);
+
+  const handleSaveTeamSeats = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSeats(true);
+    setBillingMessage(null);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Please sign in again.');
+      const emails = teamEmailsInput
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch('/api/team/seats', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ emails }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not save team seats');
+      await refreshSub();
+      const actCount = data.activated?.length || 0;
+      const pendCount = data.pending?.length || 0;
+      setBillingMessage(
+        `Team seats saved! ${actCount} active colleague(s) unlocked immediately${pendCount > 0 ? `, ${pendCount} pending (ask them to sign up with that email)` : ''}.`
+      );
+    } catch (err: any) {
+      setBillingMessage(err.message || 'Failed to update team seats');
+    } finally {
+      setSavingSeats(false);
+    }
+  };
   
   // Providers State
   const [providers, setProviders] = useState<ProviderRecord[]>([]);
@@ -463,11 +505,15 @@ export default function SettingsPage() {
               marginBottom: '20px',
             }}>
               <div style={{ fontSize: '0.82rem', color: '#94a3b8', marginBottom: '4px' }}>CURRENT PLAN</div>
-              <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ fontSize: '1.3rem', fontWeight: 800, color: '#fff', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                 {isPro
-                  ? subscription.plan === 'pro_annual'
-                    ? 'ClaimPilot Pro — Annual ($240/yr)'
-                    : 'ClaimPilot Pro — Monthly ($29/mo)'
+                  ? subscription.plan === 'team_annual'
+                    ? 'Clinic / Billing Team — Annual ($690/yr • 5 Seats)'
+                    : subscription.plan === 'team_monthly'
+                      ? 'Clinic / Billing Team — Monthly ($79/mo • 5 Seats)'
+                      : subscription.plan === 'pro_annual'
+                        ? 'ClaimPilot Pro — Annual ($240/yr)'
+                        : 'ClaimPilot Pro — Monthly ($29/mo)'
                   : 'Free Plan (5 lookups/day)'}
                 <span style={{
                   fontSize: '0.72rem',
@@ -554,6 +600,49 @@ export default function SettingsPage() {
                 )
               )}
             </div>
+
+            {isPro && (subscription.plan === 'team_annual' || subscription.plan === 'team_monthly') && (
+              <form
+                onSubmit={handleSaveTeamSeats}
+                style={{
+                  marginTop: '24px',
+                  paddingTop: '20px',
+                  borderTop: '1px solid rgba(255,255,255,0.1)',
+                }}
+              >
+                <h4 style={{ margin: '0 0 6px', color: '#fff', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Icon.Users size={17} color="#10b981" /> Manage Your Clinic Team Seats (Up to 4 Colleagues + You = 5 Seats)
+                </h4>
+                <p style={{ margin: '0 0 12px', fontSize: '0.84rem', color: '#94a3b8' }}>
+                  Enter up to 4 colleague email addresses (one per line). Anyone already registered gets Pro access immediately.
+                </p>
+                <textarea
+                  rows={4}
+                  value={teamEmailsInput}
+                  onChange={(e) => setTeamEmailsInput(e.target.value)}
+                  placeholder={'biller1@yourclinic.com\nbiller2@yourclinic.com'}
+                  style={{
+                    width: '100%',
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    background: 'rgba(2, 6, 23, 0.7)',
+                    border: '1px solid rgba(255,255,255,0.14)',
+                    color: '#f8fafc',
+                    fontSize: '0.88rem',
+                    marginBottom: '12px',
+                    fontFamily: 'monospace',
+                  }}
+                />
+                <button
+                  type="submit"
+                  disabled={savingSeats}
+                  className="btn-primary"
+                  style={{ padding: '10px 18px', borderRadius: '8px', fontWeight: 700, cursor: savingSeats ? 'wait' : 'pointer' }}
+                >
+                  {savingSeats ? 'Saving Team Seats...' : 'Save & Activate Team Seats'}
+                </button>
+              </form>
+            )}
           </div>
         </div>
       )}

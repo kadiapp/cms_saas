@@ -36,19 +36,41 @@ export async function POST(request: Request) {
     }
 
     const paidAmount = parseFloat(capture?.amount?.value || unit?.amount?.value || '0');
-    const isAnnual = cycleHint === 'annual' || paidAmount >= 200;
-    const durationDays = isAnnual ? 365 : 30;
+    let plan: 'pro_monthly' | 'pro_annual' | 'team_monthly' | 'team_annual' = 'pro_monthly';
+    let durationDays = 30;
+    let teamSeats = 1;
+    let planTag = 'ONE_TIME_MONTHLY_29';
+
+    if (cycleHint === 'team_annual' || paidAmount >= 600) {
+      plan = 'team_annual';
+      durationDays = 365;
+      teamSeats = 5;
+      planTag = 'ONE_TIME_TEAM_ANNUAL_690';
+    } else if (cycleHint === 'annual' || paidAmount >= 200) {
+      plan = 'pro_annual';
+      durationDays = 365;
+      teamSeats = 1;
+      planTag = 'ONE_TIME_ANNUAL_240';
+    } else if (cycleHint === 'team_monthly' || paidAmount >= 70) {
+      plan = 'team_monthly';
+      durationDays = 30;
+      teamSeats = 5;
+      planTag = 'ONE_TIME_TEAM_MONTHLY_79';
+    }
+
     const periodEnd = new Date(Date.now() + durationDays * 86400 * 1000).toISOString();
 
     const record = {
       user_id: user.id,
-      plan: (isAnnual ? 'pro_annual' : 'pro_monthly') as 'pro_annual' | 'pro_monthly',
+      plan,
       status: 'active' as const,
       paypal_subscription_id: `ORDER_${captured.id}`,
-      paypal_plan_id: isAnnual ? 'ONE_TIME_ANNUAL_240' : 'ONE_TIME_MONTHLY_29',
+      paypal_plan_id: planTag,
       paypal_payer_id: captured.payer?.payer_id || null,
       payer_email: captured.payer?.email_address || user.email || null,
       current_period_end: periodEnd,
+      team_seats: teamSeats,
+      team_member_emails: [],
     };
 
     await syncUserSubscription(record);

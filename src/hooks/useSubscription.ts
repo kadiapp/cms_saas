@@ -10,10 +10,12 @@ export const FREE_DAILY_PDF_LIMIT = 1;
 export const FREE_MAX_SAVED_CLAIMS = 3;
 
 export interface SubscriptionInfo {
-  plan: 'free' | 'pro_monthly' | 'pro_annual';
+  plan: 'free' | 'pro_monthly' | 'pro_annual' | 'team_monthly' | 'team_annual';
   status: 'active' | 'cancelled' | 'suspended' | 'expired' | 'inactive';
   paypal_subscription_id?: string | null;
   current_period_end?: string | null;
+  team_seats?: number;
+  team_member_emails?: string[];
 }
 
 export type GateReason = 'signup_required' | 'upgrade_required';

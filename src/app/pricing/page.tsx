@@ -213,7 +213,7 @@ function PricingContent() {
               cursor: 'pointer',
             }}
           >
-            Monthly ($29/mo)
+            Monthly
           </button>
           <button
             type="button"
@@ -232,7 +232,7 @@ function PricingContent() {
               gap: '8px',
             }}
           >
-            Annual ($240/yr)
+            Annual Billing
             <span style={{
               background: '#10b981',
               color: '#022c22',
@@ -241,7 +241,7 @@ function PricingContent() {
               padding: '2px 7px',
               borderRadius: '999px',
             }}>
-              SAVE 31%
+              SAVE UP TO 31%
             </span>
           </button>
         </div>
@@ -250,67 +250,34 @@ function PricingContent() {
       {/* Pricing Cards Grid */}
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
         gap: '24px',
         alignItems: 'stretch',
       }}>
-        {/* Tier 1: Visitor */}
-        <div style={{
-          background: 'rgba(15, 23, 42, 0.7)',
-          border: '1px solid rgba(255,255,255,0.08)',
-          borderRadius: '16px',
-          padding: '28px',
-          display: 'flex',
-          flexDirection: 'column',
-        }}>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#cbd5e1', margin: '0 0 6px' }}>Guest Visitor</h3>
-          <p style={{ fontSize: '0.86rem', color: '#64748b', margin: '0 0 20px' }}>No login required to try our coding engine.</p>
-          <div style={{ fontSize: '2.2rem', fontWeight: 800, color: '#fff', marginBottom: '20px' }}>
-            $0 <span style={{ fontSize: '0.9rem', fontWeight: 500, color: '#64748b' }}>/ forever</span>
-          </div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 28px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem', color: '#94a3b8', flex: 1 }}>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#64748b" /> Unlimited reading of 580+ billing guides</li>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#64748b" /> 3 CPT / ICD-10 / NCCI / LCD lookups per day</li>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#64748b" /> Interactive CMS-1500 claim preview</li>
-          </ul>
-          <Link
-            href="/app/coding-assistant"
-            style={{
-              display: 'block',
-              textAlign: 'center',
-              padding: '12px',
-              borderRadius: '10px',
-              border: '1px solid rgba(255,255,255,0.14)',
-              color: '#e2e8f0',
-              textDecoration: 'none',
-              fontWeight: 600,
-              fontSize: '0.92rem',
-            }}
-          >
-            Try Coding Assistant
-          </Link>
-        </div>
-
-        {/* Tier 2: Free Account */}
+        {/* Tier 1: Free Account */}
         <div style={{
           background: 'rgba(15, 23, 42, 0.85)',
-          border: '1px solid rgba(59, 130, 246, 0.28)',
+          border: '1px solid rgba(255,255,255,0.1)',
           borderRadius: '16px',
           padding: '28px',
           display: 'flex',
           flexDirection: 'column',
         }}>
-          <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#93c5fd', margin: '0 0 6px' }}>Free Account</h3>
-          <p style={{ fontSize: '0.86rem', color: '#94a3b8', margin: '0 0 20px' }}>Great for occasional claim checks and solo lookups.</p>
-          <div style={{ fontSize: '2.2rem', fontWeight: 800, color: '#fff', marginBottom: '20px' }}>
-            $0 <span style={{ fontSize: '0.9rem', fontWeight: 500, color: '#64748b' }}>/ month</span>
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: '#cbd5e1', margin: '0 0 6px' }}>Free Account</h3>
+          <p style={{ fontSize: '0.86rem', color: '#94a3b8', margin: '0 0 18px' }}>For occasional code lookups and testing the CMS-1500 editor.</p>
+          <div style={{ fontSize: '2.3rem', fontWeight: 800, color: '#fff', marginBottom: '20px' }}>
+            $0 <span style={{ fontSize: '0.9rem', fontWeight: 500, color: '#64748b' }}>/ forever</span>
           </div>
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 28px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem', color: '#cbd5e1', flex: 1 }}>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" /> 5 daily lookups (Dictionary, NCCI, MUE, LCD)</li>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" /> 1 official CMS-1500 PDF export per day</li>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" /> 1 AI Clinical Note Auto-Fill per day</li>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" /> Save up to 3 claims in cloud workspace</li>
+          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 24px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem', color: '#cbd5e1', flex: 1 }}>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" style={{ flexShrink: 0, marginTop: 2 }} /> Unlimited reading of 580+ billing guides</li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" style={{ flexShrink: 0, marginTop: 2 }} /> 5 daily lookups (Dictionary, NCCI, MUE, LCD)</li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" style={{ flexShrink: 0, marginTop: 2 }} /> 1 official CMS-1500 PDF export per day</li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" style={{ flexShrink: 0, marginTop: 2 }} /> 1 AI Clinical Note Auto-Fill per day</li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.Check size={16} color="#3b82f6" style={{ flexShrink: 0, marginTop: 2 }} /> Save up to 3 claims in cloud workspace</li>
           </ul>
+          <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: '12px', textAlign: 'center' }}>
+            Guest visitors get 3 free lookups/day with no sign-in required.
+          </div>
           {user ? (
             <div style={{
               textAlign: 'center',
@@ -321,7 +288,7 @@ function PricingContent() {
               fontWeight: 600,
               fontSize: '0.9rem',
             }}>
-              {isPro ? 'Included in Your Pro Plan' : 'Your Current Plan'}
+              {isPro ? 'Included in Your Active Plan' : 'Your Current Plan'}
             </div>
           ) : (
             <Link
@@ -344,7 +311,7 @@ function PricingContent() {
           )}
         </div>
 
-        {/* Tier 3: ClaimPilot Pro */}
+        {/* Tier 2: ClaimPilot Pro (Solo Biller) */}
         <div style={{
           background: 'linear-gradient(160deg, rgba(30, 58, 138, 0.45) 0%, rgba(15, 23, 42, 0.96) 100%)',
           border: '2px solid #3b82f6',
@@ -359,18 +326,18 @@ function PricingContent() {
             position: 'absolute',
             top: '-13px',
             right: '20px',
-            background: '#10b981',
-            color: '#022c22',
+            background: '#3b82f6',
+            color: '#fff',
             fontSize: '0.72rem',
             fontWeight: 800,
             padding: '4px 10px',
             borderRadius: '999px',
             letterSpacing: '0.03em',
           }}>
-            MOST POPULAR FOR BILLERS
+            POPULAR — SOLO BILLERS
           </div>
           <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', margin: '0 0 6px' }}>ClaimPilot Pro</h3>
-          <p style={{ fontSize: '0.86rem', color: '#bfdbfe', margin: '0 0 18px' }}>For daily billers, practice managers, and clinics.</p>
+          <p style={{ fontSize: '0.86rem', color: '#bfdbfe', margin: '0 0 18px' }}>1 biller seat — unlimited daily lookups &amp; electronic exports.</p>
 
           <div style={{ marginBottom: '20px' }}>
             <div style={{ fontSize: '2.4rem', fontWeight: 800, color: '#fff', lineHeight: 1.1 }}>
@@ -380,16 +347,16 @@ function PricingContent() {
             <div style={{ fontSize: '0.82rem', color: '#60a5fa', marginTop: '4px' }}>
               {billingCycle === 'annual'
                 ? 'Billed $240 once per year (Save $108/yr)'
-                : 'Billed monthly • Cancel anytime in 1 click'}
+                : '30-Day Pass or Monthly — cancel anytime'}
             </div>
           </div>
 
-          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 28px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.92rem', color: '#f1f5f9', flex: 1 }}>
+          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 24px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem', color: '#f1f5f9', flex: 1 }}>
             <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Unlimited</strong> daily CPT, ICD-10, NCCI, MUE &amp; Medicare LCD lookups</span></li>
             <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Unlimited</strong> official CMS-1500 02/12 PDF exports</span></li>
             <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Electronic ANSI 5010 EDI 837P</strong> clearinghouse exports</span></li>
             <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Unlimited</strong> AI Clinical Note Auto-Fill &amp; Auto-Coder</span></li>
-            <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Unlimited</strong> cloud claims, saved providers &amp; patient address books</span></li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Unlimited</strong> cloud claims, providers &amp; patient address books</span></li>
           </ul>
 
           {isPro ? (
@@ -408,20 +375,94 @@ function PricingContent() {
                 fontSize: '0.95rem',
               }}
             >
-              ✓ Active Pro Plan ({subscription.plan === 'pro_annual' ? 'Annual' : 'Monthly'}) — Manage Billing
+              ✓ Active Plan ({subscription.plan.replace('_', ' ')}) — Manage Billing
             </Link>
           ) : (
             <PayPalSubscribeButtons
               billingCycle={billingCycle}
               returnPath={nextPath}
-              source="pricing_page"
+              source="pricing_page_pro"
               onSuccess={handleInlineSuccess}
               onError={(msg) => setStatusBanner({ type: 'error', text: msg })}
             />
           )}
-          <div style={{ textAlign: 'center', fontSize: '0.78rem', color: '#94a3b8', marginTop: '10px' }}>
-            Pay directly with Visa, Mastercard, Amex, Discover, or PayPal.
+        </div>
+
+        {/* Tier 3: Clinic / Billing Team (Up to 5 Billers — $690/yr or $79/mo) */}
+        <div style={{
+          background: 'linear-gradient(160deg, rgba(6, 78, 59, 0.42) 0%, rgba(15, 23, 42, 0.96) 100%)',
+          border: '2px solid #10b981',
+          borderRadius: '16px',
+          padding: '28px',
+          display: 'flex',
+          flexDirection: 'column',
+          position: 'relative',
+          boxShadow: '0 16px 48px rgba(16, 185, 129, 0.18)',
+        }}>
+          <div style={{
+            position: 'absolute',
+            top: '-13px',
+            right: '20px',
+            background: '#10b981',
+            color: '#022c22',
+            fontSize: '0.72rem',
+            fontWeight: 800,
+            padding: '4px 10px',
+            borderRadius: '999px',
+            letterSpacing: '0.03em',
+          }}>
+            BEST FOR CLINICS &amp; AGENCIES
           </div>
+          <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#fff', margin: '0 0 6px' }}>Clinic / Billing Team</h3>
+          <p style={{ fontSize: '0.86rem', color: '#a7f3d0', margin: '0 0 18px' }}>Up to 5 billing staff seats under one clinic invoice.</p>
+
+          <div style={{ marginBottom: '20px' }}>
+            <div style={{ fontSize: '2.4rem', fontWeight: 800, color: '#fff', lineHeight: 1.1 }}>
+              {billingCycle === 'annual' ? '$57.50' : '$79'}
+              <span style={{ fontSize: '0.95rem', fontWeight: 500, color: '#6ee7b7' }}> / month</span>
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#34d399', marginTop: '4px' }}>
+              {billingCycle === 'annual'
+                ? 'Billed $690 once per year ($11.50/biller/mo • Save $258/yr)'
+                : 'Billed $79 for 30 days ($15.80/biller • No auto-renew)'}
+            </div>
+          </div>
+
+          <ul style={{ listStyle: 'none', padding: 0, margin: '0 0 24px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.9rem', color: '#f1f5f9', flex: 1 }}>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.Users size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Up to 5 Billing Staff Accounts</strong> managed in Settings</span></li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Everything in ClaimPilot Pro</strong> for every team member</span></li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Zero shared-office IP limits</strong> for clinics &amp; surgery centers</span></li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>One consolidated corporate card receipt</strong> (Visa/MC/Amex)</span></li>
+            <li style={{ display: 'flex', gap: '8px' }}><Icon.CheckCircle size={16} color="#10b981" style={{ flexShrink: 0, marginTop: 2 }} /> <span><strong>Priority payer &amp; CPT rule updates</strong> for your specialty</span></li>
+          </ul>
+
+          {isPro && (subscription.plan === 'team_annual' || subscription.plan === 'team_monthly') ? (
+            <Link
+              href="/app/settings"
+              style={{
+                display: 'block',
+                textAlign: 'center',
+                padding: '13px',
+                borderRadius: '10px',
+                background: 'rgba(16, 185, 129, 0.2)',
+                border: '1px solid #10b981',
+                color: '#34d399',
+                textDecoration: 'none',
+                fontWeight: 700,
+                fontSize: '0.95rem',
+              }}
+            >
+              ✓ Clinic Team Active — Manage 5 Staff Seats →
+            </Link>
+          ) : (
+            <PayPalSubscribeButtons
+              billingCycle={billingCycle === 'annual' ? 'team_annual' : 'team_monthly'}
+              returnPath="/app/settings"
+              source="pricing_page_team"
+              onSuccess={handleInlineSuccess}
+              onError={(msg) => setStatusBanner({ type: 'error', text: msg })}
+            />
+          )}
         </div>
       </div>
 

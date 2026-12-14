@@ -5,8 +5,10 @@ import { useRouter } from 'next/navigation';
 import { supabase } from '@/api/supabase';
 import { trackEvent } from '@/utils/analytics';
 
+export type CheckoutCycle = 'monthly' | 'annual' | 'team_monthly' | 'team_annual';
+
 interface PayPalSubscribeButtonsProps {
-  billingCycle: 'monthly' | 'annual';
+  billingCycle: CheckoutCycle;
   returnPath?: string;
   source?: string;
   onSuccess?: (plan: string) => void;
@@ -168,15 +170,31 @@ export default function PayPalSubscribeButtons({
               }
 
               await supabase.auth.refreshSession();
+              const orderValue =
+                billingCycle === 'team_annual'
+                  ? 690
+                  : billingCycle === 'annual'
+                    ? 240
+                    : billingCycle === 'team_monthly'
+                      ? 79
+                      : 29;
               trackEvent('purchase', {
                 currency: 'USD',
-                value: billingCycle === 'annual' ? 240 : 29,
+                value: orderValue,
                 payment_type: 'card_or_paypal',
                 plan: result.subscription?.plan,
               });
 
               if (onSuccess) {
-                onSuccess(result.subscription?.plan || (billingCycle === 'annual' ? 'pro_annual' : 'pro_monthly'));
+                const defaultPlan =
+                  billingCycle === 'team_annual'
+                    ? 'team_annual'
+                    : billingCycle === 'team_monthly'
+                      ? 'team_monthly'
+                      : billingCycle === 'annual'
+                        ? 'pro_annual'
+                        : 'pro_monthly';
+                onSuccess(result.subscription?.plan || defaultPlan);
               } else {
                 router.push(returnPath);
               }
@@ -240,6 +258,25 @@ export default function PayPalSubscribeButtons({
     }
   };
 
+  const isTeamPlan = billingCycle === 'team_monthly' || billingCycle === 'team_annual';
+  const passLabel =
+    billingCycle === 'team_annual'
+      ? '1-Year Clinic Team Pass ($690 • 5 Billers) — Visa, Mastercard, Amex or PayPal'
+      : billingCycle === 'team_monthly'
+        ? '30-Day Clinic Team Pass ($79 • 5 Billers) — Visa, Mastercard, Amex or PayPal'
+        : billingCycle === 'annual'
+          ? '1-Year Pro Pass ($240) — Visa, Mastercard, Amex or PayPal (No PayPal account needed)'
+          : '30-Day Pro Pass ($29) — Visa, Mastercard, Amex or PayPal (No PayPal account needed)';
+
+  const signInCtaLabel =
+    billingCycle === 'team_annual'
+      ? 'Sign In to Buy Clinic Team Pass — $690/yr'
+      : billingCycle === 'team_monthly'
+        ? 'Sign In to Buy Clinic Team Pass — $79/mo'
+        : billingCycle === 'annual'
+          ? 'Sign In to Pay with Visa / Card or PayPal — $240/yr'
+          : 'Sign In to Pay with Visa / Card or PayPal — $29/mo';
+
   if (authChecked && !userId) {
     return (
       <button
@@ -252,17 +289,19 @@ export default function PayPalSubscribeButtons({
           padding: '14px 18px',
           borderRadius: '10px',
           border: 'none',
-          background: 'linear-gradient(90deg, #2563eb 0%, #1d4ed8 100%)',
+          background: isTeamPlan
+            ? 'linear-gradient(90deg, #10b981 0%, #059669 100%)'
+            : 'linear-gradient(90deg, #2563eb 0%, #1d4ed8 100%)',
           color: '#fff',
           fontWeight: 800,
           fontSize: '0.96rem',
           cursor: 'pointer',
-          boxShadow: '0 8px 20px rgba(37, 99, 235, 0.35)',
+          boxShadow: isTeamPlan
+            ? '0 8px 20px rgba(16, 185, 129, 0.35)'
+            : '0 8px 20px rgba(37, 99, 235, 0.35)',
         }}
       >
-        {billingCycle === 'annual'
-          ? 'Sign In to Pay with Visa / Card or PayPal — $240/yr'
-          : 'Sign In to Pay with Visa / Card or PayPal — $29/mo'}
+        {signInCtaLabel}
       </button>
     );
   }
@@ -296,15 +335,13 @@ export default function PayPalSubscribeButtons({
           }}
         >
           <div style={{
-            fontSize: '0.76rem',
+            fontSize: '0.75rem',
             fontWeight: 700,
             color: '#334155',
             textAlign: 'center',
             marginBottom: '10px',
           }}>
-            {billingCycle === 'annual'
-              ? '1-Year Pro Pass ($240) — Visa, Mastercard, Amex or PayPal (No PayPal account needed)'
-              : '30-Day Pro Pass ($29) — Visa, Mastercard, Amex or PayPal (No PayPal account needed)'}
+            {passLabel}
           </div>
           {!sdkReady && (
             <div style={{ textAlign: 'center', color: '#475569', fontSize: '0.85rem', padding: '26px 0' }}>
@@ -315,32 +352,34 @@ export default function PayPalSubscribeButtons({
         </div>
       )}
 
-      {/* Secondary option: Auto-renewing PayPal Subscription */}
-      <div style={{ textAlign: 'center', marginTop: '10px' }}>
-        <button
-          type="button"
-          disabled={subLoading}
-          onClick={handleAutoRenewSubscription}
-          style={{
-            background: sdkFailed ? 'linear-gradient(90deg, #0070ba 0%, #003087 100%)' : 'none',
-            border: 'none',
-            borderRadius: sdkFailed ? '10px' : '0',
-            width: sdkFailed ? '100%' : 'auto',
-            padding: sdkFailed ? '13px 18px' : '2px',
-            color: sdkFailed ? '#ffffff' : '#93c5fd',
-            fontSize: sdkFailed ? '0.95rem' : '0.8rem',
-            fontWeight: sdkFailed ? 800 : 600,
-            cursor: subLoading ? 'wait' : 'pointer',
-            textDecoration: sdkFailed ? 'none' : 'underline',
-          }}
-        >
-          {subLoading
-            ? 'Opening PayPal Subscription...'
-            : billingCycle === 'annual'
-              ? 'Prefer automatic annual renewal? Subscribe via PayPal ($240/yr) →'
-              : 'Prefer automatic monthly renewal? Subscribe via PayPal ($29/mo) →'}
-        </button>
-      </div>
+      {/* Secondary option: Auto-renewing PayPal Subscription (Solo Pro plans) */}
+      {!isTeamPlan && (
+        <div style={{ textAlign: 'center', marginTop: '10px' }}>
+          <button
+            type="button"
+            disabled={subLoading}
+            onClick={handleAutoRenewSubscription}
+            style={{
+              background: sdkFailed ? 'linear-gradient(90deg, #0070ba 0%, #003087 100%)' : 'none',
+              border: 'none',
+              borderRadius: sdkFailed ? '10px' : '0',
+              width: sdkFailed ? '100%' : 'auto',
+              padding: sdkFailed ? '13px 18px' : '2px',
+              color: sdkFailed ? '#ffffff' : '#93c5fd',
+              fontSize: sdkFailed ? '0.95rem' : '0.8rem',
+              fontWeight: sdkFailed ? 800 : 600,
+              cursor: subLoading ? 'wait' : 'pointer',
+              textDecoration: sdkFailed ? 'none' : 'underline',
+            }}
+          >
+            {subLoading
+              ? 'Opening PayPal Subscription...'
+              : billingCycle === 'annual'
+                ? 'Prefer automatic annual renewal? Subscribe via PayPal ($240/yr) →'
+                : 'Prefer automatic monthly renewal? Subscribe via PayPal ($29/mo) →'}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

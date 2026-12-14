@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/supabaseAdmin';
-import { createPayPalOrder } from '@/lib/paypal';
+import { createPayPalOrder, type OrderBillingCycle } from '@/lib/paypal';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+const VALID_CYCLES: OrderBillingCycle[] = ['monthly', 'annual', 'team_monthly', 'team_annual'];
 
 export async function POST(request: Request) {
   try {
@@ -13,7 +15,9 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const billingCycle = body?.billingCycle === 'annual' ? 'annual' : 'monthly';
+    const billingCycle: OrderBillingCycle = VALID_CYCLES.includes(body?.billingCycle)
+      ? body.billingCycle
+      : 'monthly';
 
     const order = await createPayPalOrder({
       billingCycle,

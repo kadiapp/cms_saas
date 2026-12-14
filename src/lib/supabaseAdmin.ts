@@ -1,14 +1,18 @@
 import { createClient, type SupabaseClient, type User } from '@supabase/supabase-js';
 
+export type PlanType = 'free' | 'pro_monthly' | 'pro_annual' | 'team_monthly' | 'team_annual';
+
 export interface SubscriptionRecord {
   user_id: string;
-  plan: 'free' | 'pro_monthly' | 'pro_annual';
+  plan: PlanType;
   status: 'active' | 'cancelled' | 'suspended' | 'expired' | 'inactive';
   paypal_subscription_id?: string | null;
   paypal_plan_id?: string | null;
   paypal_payer_id?: string | null;
   payer_email?: string | null;
   current_period_end?: string | null;
+  team_seats?: number;
+  team_member_emails?: string[];
   updated_at?: string;
 }
 
@@ -69,6 +73,8 @@ export async function syncUserSubscription(record: SubscriptionRecord): Promise<
     paypal_payer_id: record.paypal_payer_id ?? null,
     payer_email: record.payer_email ?? null,
     current_period_end: record.current_period_end ?? null,
+    team_seats: record.team_seats ?? (record.plan.startsWith('team_') ? 5 : 1),
+    team_member_emails: record.team_member_emails ?? [],
     updated_at: now,
   };
 
@@ -86,17 +92,41 @@ export async function syncUserSubscription(record: SubscriptionRecord): Promise<
     console.error('[SupabaseAdmin] Failed to update app_metadata:', err);
   }
 
-  // 2. Upsert into public.user_subscriptions (gracefully ignores if migration hasn't been run yet)
+  // 2. Upsert into public.user_subscriptions (gracefully ignores schema mismatch if migration pending)
   try {
-    await admin.from('user_subscriptions').upsert(
+    const { error } = await admin.from('user_subscriptions').upsert(
       {
         user_id: record.user_id,
         ...subPayload,
       },
       { onConflict: 'user_id' }
     );
+    if (error) {
+      // Fallback if 20261215_clinic_team_plan.sql migration hasn't been run yet
+      console.warn('[SupabaseAdmin] user_subscriptions full upsert failed, trying base columns:', error.message);
+      const fallbackPlan =
+        record.plan === 'team_annual'
+          ? 'pro_annual'
+          : record.plan === 'team_monthly'
+            ? 'pro_monthly'
+            : record.plan;
+      await admin.from('user_subscriptions').upsert(
+        {
+          user_id: record.user_id,
+          plan: fallbackPlan,
+          status: record.status,
+          paypal_subscription_id: record.paypal_subscription_id ?? null,
+          paypal_plan_id: record.paypal_plan_id ?? null,
+          paypal_payer_id: record.paypal_payer_id ?? null,
+          payer_email: record.payer_email ?? null,
+          current_period_end: record.current_period_end ?? null,
+          updated_at: now,
+        },
+        { onConflict: 'user_id' }
+      );
+    }
   } catch (err) {
-    console.warn('[SupabaseAdmin] user_subscriptions upsert skipped (run SQL migration if needed):', err);
+    console.warn('[SupabaseAdmin] user_subscriptions upsert skipped:', err);
   }
 }
 
@@ -138,11 +168,34 @@ export async function findUserIdByPayPalSubscriptionId(paypalSubId: string): Pro
 
 /**
  * Reads a user's current subscription record.
+ * Prefers auth.users.app_metadata.subscription (always up-to-date with team_annual/team_seats),
+ * falling back to public.user_subscriptions.
  */
 export async function getUserSubscription(userId: string): Promise<SubscriptionRecord> {
   const admin = getSupabaseAdmin();
 
-  // Check table first
+  try {
+    const { data } = await admin.auth.admin.getUserById(userId);
+    const metaSub = data?.user?.app_metadata?.subscription;
+    if (metaSub && metaSub.plan && metaSub.plan !== 'free') {
+      return {
+        user_id: userId,
+        plan: metaSub.plan as PlanType,
+        status: metaSub.status || 'inactive',
+        paypal_subscription_id: metaSub.paypal_subscription_id || null,
+        paypal_plan_id: metaSub.paypal_plan_id || null,
+        paypal_payer_id: metaSub.paypal_payer_id || null,
+        payer_email: metaSub.payer_email || null,
+        current_period_end: metaSub.current_period_end || null,
+        team_seats: metaSub.team_seats ?? (String(metaSub.plan).startsWith('team_') ? 5 : 1),
+        team_member_emails: metaSub.team_member_emails ?? [],
+        updated_at: metaSub.updated_at,
+      };
+    }
+  } catch (err) {
+    console.error('[SupabaseAdmin] getUserSubscription app_metadata error:', err);
+  }
+
   try {
     const { data } = await admin
       .from('user_subscriptions')
@@ -151,32 +204,14 @@ export async function getUserSubscription(userId: string): Promise<SubscriptionR
       .maybeSingle();
     if (data) return data as SubscriptionRecord;
   } catch {
-    // Fall back to app_metadata
-  }
-
-  try {
-    const { data } = await admin.auth.admin.getUserById(userId);
-    const metaSub = data?.user?.app_metadata?.subscription;
-    if (metaSub) {
-      return {
-        user_id: userId,
-        plan: metaSub.plan || 'free',
-        status: metaSub.status || 'inactive',
-        paypal_subscription_id: metaSub.paypal_subscription_id || null,
-        paypal_plan_id: metaSub.paypal_plan_id || null,
-        paypal_payer_id: metaSub.paypal_payer_id || null,
-        payer_email: metaSub.payer_email || null,
-        current_period_end: metaSub.current_period_end || null,
-        updated_at: metaSub.updated_at,
-      };
-    }
-  } catch (err) {
-    console.error('[SupabaseAdmin] getUserSubscription error:', err);
+    // Ignore if table unavailable
   }
 
   return {
     user_id: userId,
     plan: 'free',
     status: 'inactive',
+    team_seats: 1,
+    team_member_emails: [],
   };
 }

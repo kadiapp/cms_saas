@@ -247,22 +247,50 @@ export function mapPayPalStatusToLocal(
   }
 }
 
+export type OrderBillingCycle = 'monthly' | 'annual' | 'team_monthly' | 'team_annual';
+
+const ORDER_CATALOG: Record<OrderBillingCycle, { amount: string; description: string; days: number; seats: number }> = {
+  monthly: {
+    amount: '29.00',
+    description: 'ClaimPilot Pro — 30-Day Pass (Unlimited Access)',
+    days: 30,
+    seats: 1,
+  },
+  annual: {
+    amount: '240.00',
+    description: 'ClaimPilot Pro — 1-Year Pass (365 Days Unlimited Access)',
+    days: 365,
+    seats: 1,
+  },
+  team_monthly: {
+    amount: '79.00',
+    description: 'ClaimPilot Clinic Team — 30-Day Pass (Up to 5 Billers)',
+    days: 30,
+    seats: 5,
+  },
+  team_annual: {
+    amount: '690.00',
+    description: 'ClaimPilot Clinic Team — 1-Year Pass (Up to 5 Billers, Save 27%)',
+    days: 365,
+    seats: 5,
+  },
+};
+
+export function getOrderSpec(cycle: OrderBillingCycle) {
+  return ORDER_CATALOG[cycle] || ORDER_CATALOG.monthly;
+}
+
 /**
  * PayPal Orders API v2 (One-Time Buy Now — enables direct Visa/Mastercard/Amex
  * guest checkout with ZERO PayPal account required).
  */
 export async function createPayPalOrder(opts: {
-  billingCycle: 'monthly' | 'annual';
+  billingCycle: OrderBillingCycle;
   userId: string;
 }): Promise<{ id: string }> {
   const accessToken = await getPayPalAccessToken();
   const baseUrl = getPayPalBaseUrl();
-
-  const amount = opts.billingCycle === 'annual' ? '240.00' : '29.00';
-  const description =
-    opts.billingCycle === 'annual'
-      ? 'ClaimPilot Pro — 1-Year Pass (365 Days Unlimited Access)'
-      : 'ClaimPilot Pro — 30-Day Pass (Unlimited Access)';
+  const spec = getOrderSpec(opts.billingCycle);
 
   const res = await fetch(`${baseUrl}/v2/checkout/orders`, {
     method: 'POST',
@@ -276,10 +304,10 @@ export async function createPayPalOrder(opts: {
         {
           reference_id: opts.billingCycle,
           custom_id: `${opts.userId}|${opts.billingCycle}`,
-          description,
+          description: spec.description,
           amount: {
             currency_code: 'USD',
-            value: amount,
+            value: spec.amount,
           },
         },
       ],
