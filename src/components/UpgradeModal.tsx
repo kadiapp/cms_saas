@@ -6,6 +6,7 @@ import * as Icon from 'react-feather';
 import { supabase } from '@/api/supabase';
 import { trackEvent } from '@/utils/analytics';
 import type { GateReason } from '@/hooks/useSubscription';
+import PayPalSubscribeButtons from '@/components/PayPalSubscribeButtons';
 
 interface UpgradeModalProps {
   isOpen: boolean;
@@ -24,7 +25,6 @@ export default function UpgradeModal({
 }: UpgradeModalProps) {
   const router = useRouter();
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
-  const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -43,42 +43,6 @@ export default function UpgradeModal({
       if (error) throw error;
     } catch (e: any) {
       setErrorMsg(e.message || `Could not sign in with ${provider}`);
-    }
-  };
-
-  const handlePayPalCheckout = async () => {
-    setErrorMsg(null);
-    setIsLoading(true);
-    trackEvent('paypal_checkout_started', { billingCycle, source: 'upgrade_modal' });
-
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) {
-        router.push(`/login?mode=signup&redirect=${encodeURIComponent(`/pricing?checkout=${billingCycle}&next=${returnPath}`)}`);
-        return;
-      }
-
-      const res = await fetch('/api/paypal/create-subscription', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          billingCycle,
-          returnPath,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok || !data.approveUrl) {
-        throw new Error(data.error || 'Unable to start PayPal checkout.');
-      }
-
-      window.location.href = data.approveUrl;
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Could not start PayPal checkout. Please try again.');
-      setIsLoading(false);
     }
   };
 
@@ -101,6 +65,8 @@ export default function UpgradeModal({
         style={{
           width: '100%',
           maxWidth: '520px',
+          maxHeight: '90vh',
+          overflowY: 'auto',
           background: 'linear-gradient(160deg, #0f172a 0%, #090d16 100%)',
           border: '1px solid rgba(59, 130, 246, 0.35)',
           borderRadius: '18px',
@@ -381,41 +347,24 @@ export default function UpgradeModal({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={isLoading}
-              onClick={handlePayPalCheckout}
-              style={{
-                width: '100%',
-                padding: '13px 18px',
-                borderRadius: '10px',
-                border: 'none',
-                background: 'linear-gradient(90deg, #0070ba 0%, #003087 100%)',
-                color: '#ffffff',
-                fontWeight: 800,
-                fontSize: '0.98rem',
-                cursor: isLoading ? 'wait' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                boxShadow: '0 8px 20px rgba(0, 112, 186, 0.35)',
+            <PayPalSubscribeButtons
+              billingCycle={billingCycle}
+              returnPath={returnPath}
+              source="upgrade_modal"
+              onSuccess={() => {
+                onClose();
+                window.location.reload();
               }}
-            >
-              {isLoading
-                ? 'Redirecting to PayPal...'
-                : billingCycle === 'annual'
-                  ? 'Subscribe with PayPal or Card — $240/yr'
-                  : 'Subscribe with PayPal or Card — $29/mo'}
-            </button>
+              onError={(msg) => setErrorMsg(msg)}
+            />
 
             <div style={{
-              marginTop: '12px',
+              marginTop: '10px',
               textAlign: 'center',
               fontSize: '0.78rem',
               color: '#64748b',
             }}>
-              Pay securely via PayPal, Visa, Mastercard, or Amex. Expense-ready receipts included.
+              Pay with Visa, Mastercard, Amex, Discover, or PayPal — no PayPal account required for card checkout.
             </div>
           </div>
         )}

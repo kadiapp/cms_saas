@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import * as Icon from 'react-feather';
 import TopNav from '@/components/TopNav';
+import PayPalSubscribeButtons from '@/components/PayPalSubscribeButtons';
 import { supabase } from '@/api/supabase';
 import { useSubscription } from '@/hooks/useSubscription';
 import { trackEvent } from '@/utils/analytics';
@@ -15,7 +16,6 @@ function PricingContent() {
   const { user, subscription, isPro, loading, refresh } = useSubscription();
 
   const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
-  const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
 
@@ -90,41 +90,12 @@ function PricingContent() {
     }
   }, [searchParams, refresh]);
 
-  const startPayPalCheckout = async (cycle: 'monthly' | 'annual') => {
-    setStatusBanner(null);
-    trackEvent('paypal_checkout_started', { billingCycle: cycle, source: 'pricing_page' });
-
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session?.access_token) {
-      router.push(`/login?mode=signup&redirect=${encodeURIComponent(`/pricing?checkout=${cycle}`)}`);
-      return;
-    }
-
-    setCheckoutLoading(true);
-    try {
-      const res = await fetch('/api/paypal/create-subscription', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          billingCycle: cycle,
-          returnPath: nextPath,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || !data.approveUrl) {
-        throw new Error(data.error || 'Unable to start PayPal checkout');
-      }
-      window.location.href = data.approveUrl;
-    } catch (err: any) {
-      setStatusBanner({
-        type: 'error',
-        text: err.message || 'PayPal checkout could not be initialized.',
-      });
-      setCheckoutLoading(false);
-    }
+  const handleInlineSuccess = async () => {
+    await refresh();
+    setStatusBanner({
+      type: 'success',
+      text: 'Welcome to ClaimPilot Pro! Your unlimited lookups, EDI 837P exports, and cloud features are now active.',
+    });
   };
 
   return (
@@ -440,32 +411,16 @@ function PricingContent() {
               ✓ Active Pro Plan ({subscription.plan === 'pro_annual' ? 'Annual' : 'Monthly'}) — Manage Billing
             </Link>
           ) : (
-            <button
-              type="button"
-              disabled={checkoutLoading || loading}
-              onClick={() => startPayPalCheckout(billingCycle)}
-              style={{
-                width: '100%',
-                padding: '14px 18px',
-                borderRadius: '10px',
-                border: 'none',
-                background: 'linear-gradient(90deg, #0070ba 0%, #003087 100%)',
-                color: '#fff',
-                fontWeight: 800,
-                fontSize: '0.98rem',
-                cursor: checkoutLoading ? 'wait' : 'pointer',
-                boxShadow: '0 10px 24px rgba(0, 112, 186, 0.35)',
-              }}
-            >
-              {checkoutLoading
-                ? 'Connecting to PayPal...'
-                : billingCycle === 'annual'
-                  ? 'Subscribe via PayPal / Card — $240/yr'
-                  : 'Subscribe via PayPal / Card — $29/mo'}
-            </button>
+            <PayPalSubscribeButtons
+              billingCycle={billingCycle}
+              returnPath={nextPath}
+              source="pricing_page"
+              onSuccess={handleInlineSuccess}
+              onError={(msg) => setStatusBanner({ type: 'error', text: msg })}
+            />
           )}
           <div style={{ textAlign: 'center', fontSize: '0.78rem', color: '#94a3b8', marginTop: '10px' }}>
-            Pay with PayPal or any corporate Visa / Mastercard / Amex.
+            Pay directly with Visa, Mastercard, Amex, Discover, or PayPal.
           </div>
         </div>
       </div>
