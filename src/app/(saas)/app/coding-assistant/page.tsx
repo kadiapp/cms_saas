@@ -671,92 +671,200 @@ export default function CodingAssistant() {
       </div>
 
       {/* Daily Usage / Pro Plan Status Bar */}
-      <div
-        style={{
-          marginBottom: '22px',
-          padding: '12px 18px',
-          borderRadius: '12px',
-          background: isPro
-            ? 'rgba(16, 185, 129, 0.1)'
-            : remainingLookups === 0
-              ? 'rgba(239, 68, 68, 0.12)'
-              : 'rgba(37, 99, 235, 0.1)',
-          border: isPro
-            ? '1px solid rgba(16, 185, 129, 0.35)'
-            : remainingLookups === 0
-              ? '1px solid rgba(239, 68, 68, 0.4)'
-              : '1px solid rgba(59, 130, 246, 0.32)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        {isPro ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: '#a7f3d0' }}>
-            <Icon.Award size={18} color="#10b981" />
-            <span><strong style={{ color: '#fff' }}>ClaimPilot Pro Active</strong> — Unlimited daily CPT, ICD-10, NCCI &amp; Medicare LCD lookups unlocked.</span>
-          </div>
-        ) : (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.88rem', color: '#e2e8f0', flex: 1, minWidth: '220px' }}>
-              <Icon.Zap size={18} color={remainingLookups === 0 ? '#f87171' : '#60a5fa'} style={{ flexShrink: 0 }} />
-              <span>
-                {remainingLookups === 0 ? (
-                  <>
-                    <strong style={{ color: '#fca5a5' }}>Daily free limit reached ({dailyLookups}/{lookupLimit}).</strong>{' '}
-                    {!subUser
-                      ? 'Sign in free for 5 lookups/day, or go Pro for unlimited access.'
-                      : 'Upgrade to ClaimPilot Pro for unlimited lookups & EDI exports.'}
-                  </>
-                ) : (
-                  <>
-                    <strong style={{ color: '#fff' }}>{remainingLookups} of {lookupLimit}</strong> free daily lookups remaining{' '}
-                    {!subUser ? '(Guest Mode — sign in free for 5/day).' : '(Free Plan).'}
-                  </>
-                )}
-              </span>
+      {isPro ? (
+        <div
+          style={{
+            marginBottom: '22px',
+            padding: '12px 18px',
+            borderRadius: '12px',
+            background: 'rgba(16, 185, 129, 0.1)',
+            border: '1px solid rgba(16, 185, 129, 0.35)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            fontSize: '0.88rem',
+            color: '#a7f3d0',
+          }}
+        >
+          <Icon.Award size={18} color="#10b981" />
+          <span><strong style={{ color: '#fff' }}>ClaimPilot Pro Active</strong> — Unlimited daily CPT, ICD-10, NCCI &amp; Medicare LCD lookups unlocked.</span>
+        </div>
+      ) : remainingLookups === 0 ? (
+        <div
+          style={{
+            marginBottom: '24px',
+            padding: '22px 24px',
+            borderRadius: '16px',
+            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.16) 0%, rgba(30, 58, 138, 0.42) 55%, rgba(15, 23, 42, 0.95) 100%)',
+            border: '2px solid rgba(251, 191, 36, 0.65)',
+            boxShadow: '0 12px 36px rgba(245, 158, 11, 0.16), 0 0 0 1px rgba(59, 130, 246, 0.25)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '18px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '14px', flex: 1, minWidth: '260px' }}>
+            <div style={{
+              width: '44px',
+              height: '44px',
+              borderRadius: '12px',
+              background: 'rgba(251, 191, 36, 0.18)',
+              border: '1px solid rgba(251, 191, 36, 0.5)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}>
+              <Icon.Lock size={22} color="#fbbf24" />
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              {!subUser && (
-                <button
-                  type="button"
-                  onClick={() => setGateModal({ open: true, mode: 'signup_required', featureLabel: '5 free daily lookups' })}
-                  style={{
-                    background: 'rgba(59, 130, 246, 0.2)',
-                    color: '#bfdbfe',
-                    border: '1px solid rgba(59, 130, 246, 0.45)',
-                    borderRadius: '8px',
-                    padding: '7px 14px',
-                    fontSize: '0.83rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Sign In Free (5/day)
-                </button>
-              )}
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                <span style={{ fontSize: '1.08rem', fontWeight: 800, color: '#ffffff' }}>
+                  Daily Free Limit Reached ({dailyLookups}/{lookupLimit} Lookups Used)
+                </span>
+                <span style={{
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  background: '#fbbf24',
+                  color: '#1e1b4b',
+                  letterSpacing: '0.03em',
+                }}>
+                  {!subUser ? 'FREE ACCOUNT = 5/DAY' : 'PRO FROM $20/MO'}
+                </span>
+              </div>
+              <p style={{ margin: '0 0 8px', fontSize: '0.9rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                {!subUser
+                  ? 'Sign in free in 10 seconds to get 5 lookups/day, or unlock unlimited lookups & EDI 837P claim exports with Pro.'
+                  : 'Unlock unlimited CPT, ICD-10, NCCI bundling, MUE limits, Medicare LCD coverage & EDI 837P exports.'}
+              </p>
+              <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '0.78rem', color: '#93c5fd', fontWeight: 600 }}>
+                <span>✓ Visa / Mastercard / Amex accepted</span>
+                <span>✓ No PayPal account required</span>
+                <span>✓ Instant unlock</span>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {!subUser && (
               <button
                 type="button"
-                onClick={() => setGateModal({ open: true, mode: 'upgrade_required', featureLabel: 'unlimited daily coding lookups' })}
+                onClick={() => setGateModal({ open: true, mode: 'signup_required', featureLabel: '5 free daily lookups' })}
                 style={{
-                  background: '#2563eb',
-                  color: '#fff',
-                  border: 'none',
-                  borderRadius: '8px',
-                  padding: '7px 14px',
-                  fontSize: '0.83rem',
+                  background: 'rgba(255, 255, 255, 0.1)',
+                  color: '#ffffff',
+                  border: '1px solid rgba(255, 255, 255, 0.28)',
+                  borderRadius: '10px',
+                  padding: '12px 18px',
+                  fontSize: '0.9rem',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
               >
-                Go Pro — Unlimited →
+                Sign In Free (5/day)
               </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGateModal({ open: true, mode: 'upgrade_required', featureLabel: 'unlimited daily coding lookups' })}
+              style={{
+                background: 'linear-gradient(90deg, #f59e0b 0%, #ea580c 100%)',
+                color: '#ffffff',
+                border: 'none',
+                borderRadius: '10px',
+                padding: '12px 22px',
+                fontSize: '0.94rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                boxShadow: '0 8px 24px rgba(245, 158, 11, 0.38)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <Icon.Unlock size={16} /> Unlock Unlimited Pro →
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            marginBottom: '22px',
+            padding: '12px 18px',
+            borderRadius: '12px',
+            background: 'rgba(37, 99, 235, 0.1)',
+            border: '1px solid rgba(59, 130, 246, 0.32)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', fontSize: '0.88rem', color: '#e2e8f0', flex: 1, minWidth: '220px' }}>
+            <Icon.Zap size={18} color="#60a5fa" style={{ flexShrink: 0 }} />
+            <div style={{ flex: 1 }}>
+              <div style={{ marginBottom: '5px' }}>
+                <strong style={{ color: '#fff' }}>{remainingLookups} of {lookupLimit}</strong> free daily lookups remaining{' '}
+                <span style={{ color: '#94a3b8' }}>
+                  {!subUser ? '(Guest Mode — sign in free for 5/day)' : '(Free Plan)'}
+                </span>
+              </div>
+              <div style={{ width: '100%', maxWidth: '220px', height: '5px', borderRadius: '999px', background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                <div
+                  style={{
+                    width: `${Math.min(100, Math.round((dailyLookups / lookupLimit) * 100))}%`,
+                    height: '100%',
+                    borderRadius: '999px',
+                    background: remainingLookups <= 1 ? '#f59e0b' : '#3b82f6',
+                    transition: 'width 0.25s ease',
+                  }}
+                />
+              </div>
             </div>
-          </>
-        )}
-      </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {!subUser && (
+              <button
+                type="button"
+                onClick={() => setGateModal({ open: true, mode: 'signup_required', featureLabel: '5 free daily lookups' })}
+                style={{
+                  background: 'rgba(59, 130, 246, 0.2)',
+                  color: '#bfdbfe',
+                  border: '1px solid rgba(59, 130, 246, 0.45)',
+                  borderRadius: '8px',
+                  padding: '7px 14px',
+                  fontSize: '0.83rem',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Sign In Free (5/day)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setGateModal({ open: true, mode: 'upgrade_required', featureLabel: 'unlimited daily coding lookups' })}
+              style={{
+                background: '#2563eb',
+                color: '#fff',
+                border: 'none',
+                borderRadius: '8px',
+                padding: '7px 14px',
+                fontSize: '0.83rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Go Pro — Unlimited →
+            </button>
+          </div>
+        </div>
+      )}
 
       {activeTab === 'dictionary' && (
         <div className="ca-tab-content">
@@ -779,8 +887,30 @@ export default function CodingAssistant() {
                   style={{ width: '100%' }}
                 />
               </div>
-              <button type="submit" className={`btn btn-primary ca-btn ${isDictLoading ? 'loading' : ''}`} disabled={isDictLoading}>
-                {isDictLoading ? <><Icon.Loader size={16} className="spinning" style={{marginRight: 8}} /> Searching...</> : 'Search'}
+              <button
+                type="submit"
+                className={`btn btn-primary ca-btn ${isDictLoading ? 'loading' : ''}`}
+                disabled={isDictLoading}
+                style={
+                  !isPro && remainingLookups === 0
+                    ? {
+                        background: 'linear-gradient(90deg, #f59e0b 0%, #ea580c 100%)',
+                        borderColor: '#f59e0b',
+                        color: '#fff',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }
+                    : undefined
+                }
+              >
+                {isDictLoading ? (
+                  <><Icon.Loader size={16} className="spinning" style={{marginRight: 8}} /> Searching...</>
+                ) : !isPro && remainingLookups === 0 ? (
+                  <><Icon.Lock size={15} /> Unlock Pro</>
+                ) : (
+                  'Search'
+                )}
               </button>
             </form>
           </div>
