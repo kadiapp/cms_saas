@@ -246,3 +246,78 @@ export function mapPayPalStatusToLocal(
       return 'inactive';
   }
 }
+
+/**
+ * PayPal Orders API v2 (One-Time Buy Now — enables direct Visa/Mastercard/Amex
+ * guest checkout with ZERO PayPal account required).
+ */
+export async function createPayPalOrder(opts: {
+  billingCycle: 'monthly' | 'annual';
+  userId: string;
+}): Promise<{ id: string }> {
+  const accessToken = await getPayPalAccessToken();
+  const baseUrl = getPayPalBaseUrl();
+
+  const amount = opts.billingCycle === 'annual' ? '240.00' : '29.00';
+  const description =
+    opts.billingCycle === 'annual'
+      ? 'ClaimPilot Pro — 1-Year Pass (365 Days Unlimited Access)'
+      : 'ClaimPilot Pro — 30-Day Pass (Unlimited Access)';
+
+  const res = await fetch(`${baseUrl}/v2/checkout/orders`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      intent: 'CAPTURE',
+      purchase_units: [
+        {
+          reference_id: opts.billingCycle,
+          custom_id: `${opts.userId}|${opts.billingCycle}`,
+          description,
+          amount: {
+            currency_code: 'USD',
+            value: amount,
+          },
+        },
+      ],
+      application_context: {
+        brand_name: '1500 Claim Billing',
+        landing_page: 'BILLING',
+        shipping_preference: 'NO_SHIPPING',
+        user_action: 'PAY_NOW',
+      },
+    }),
+    cache: 'no-store',
+  });
+
+  const data = await res.json();
+  if (!res.ok || !data?.id) {
+    throw new Error(data?.message || `PayPal create order failed (${res.status})`);
+  }
+
+  return { id: data.id };
+}
+
+export async function capturePayPalOrder(orderId: string): Promise<any> {
+  const accessToken = await getPayPalAccessToken();
+  const baseUrl = getPayPalBaseUrl();
+
+  const res = await fetch(`${baseUrl}/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    cache: 'no-store',
+  });
+
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.message || `PayPal capture order failed (${res.status})`);
+  }
+
+  return data;
+}

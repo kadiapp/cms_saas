@@ -527,6 +527,12 @@ export default function SettingsPage() {
                 >
                   <Icon.Zap size={16} /> Upgrade to ClaimPilot Pro ($29/mo or $240/yr)
                 </Link>
+              ) : subscription.paypal_subscription_id?.startsWith('ORDER_') || subscription.paypal_subscription_id === 'OWNER_COMPLIMENTARY' ? (
+                <div style={{ fontSize: '0.86rem', color: '#94a3b8' }}>
+                  {subscription.paypal_subscription_id === 'OWNER_COMPLIMENTARY'
+                    ? 'Complimentary Owner Pro access active.'
+                    : 'One-Time Pro Pass — no automatic renewal or recurring charges.'}
+                </div>
               ) : (
                 subscription.status === 'active' && (
                   <button

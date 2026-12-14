@@ -51,7 +51,12 @@ function incrementDailyCounter(storageKey: string): number {
 function isSubscriptionActive(sub?: SubscriptionInfo | null): boolean {
   if (!sub) return false;
   if (sub.plan === 'free') return false;
-  if (sub.status === 'active') return true;
+  if (sub.status === 'active') {
+    if (sub.current_period_end) {
+      return new Date(sub.current_period_end).getTime() > Date.now();
+    }
+    return true;
+  }
   // Allow cancelled subscriptions to keep Pro access until current_period_end
   if (sub.status === 'cancelled' && sub.current_period_end) {
     return new Date(sub.current_period_end).getTime() > Date.now();

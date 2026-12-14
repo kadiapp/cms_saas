@@ -39,21 +39,26 @@ function fetchPayPalConfig(): Promise<PayPalPublicConfig> {
   return cachedConfigPromise;
 }
 
-function loadPayPalSdk(clientId: string): Promise<void> {
+/**
+ * Loads PayPal JS SDK in Orders Capture mode (intent=capture&enable-funding=card),
+ * which unlocks the direct inline "Debit or Credit Card" button (Visa/Mastercard/Amex)
+ * with ZERO PayPal account required!
+ */
+function loadPayPalCardSdk(clientId: string): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
   if (window.paypal && loadedClientId === clientId) return Promise.resolve();
   if (sdkLoadPromise && loadedClientId === clientId) return sdkLoadPromise;
 
   loadedClientId = clientId;
   sdkLoadPromise = new Promise((resolve, reject) => {
-    const existing = document.getElementById('paypal-subscriptions-sdk');
+    const existing = document.getElementById('paypal-orders-card-sdk');
     if (existing) existing.remove();
 
     const script = document.createElement('script');
-    script.id = 'paypal-subscriptions-sdk';
+    script.id = 'paypal-orders-card-sdk';
     script.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(
       clientId
-    )}&vault=true&intent=subscription&components=buttons&enable-funding=card`;
+    )}&currency=USD&intent=capture&components=buttons&enable-funding=card`;
     script.async = true;
     script.onload = () => resolve();
     script.onerror = () => reject(new Error('Failed to load PayPal checkout script'));
@@ -77,7 +82,7 @@ export default function PayPalSubscribeButtons({
   const [sdkReady, setSdkReady] = useState(false);
   const [sdkFailed, setSdkFailed] = useState(false);
   const [verifying, setVerifying] = useState(false);
-  const [fallbackLoading, setFallbackLoading] = useState(false);
+  const [subLoading, setSubLoading] = useState(false);
 
   // Check authentication
   useEffect(() => {
@@ -96,7 +101,7 @@ export default function PayPalSubscribeButtons({
     };
   }, []);
 
-  // Load & render PayPal Smart Buttons (PayPal + Debit/Credit Card inline)
+  // Load & render inline Debit/Credit Card (Visa/MC/Amex) + PayPal Buy Now buttons
   useEffect(() => {
     if (!authChecked || !userId) return;
     let cancelled = false;
@@ -104,15 +109,14 @@ export default function PayPalSubscribeButtons({
     const init = async () => {
       try {
         const cfg = await fetchPayPalConfig();
-        if (!cfg.configured || !cfg.clientId || !cfg.monthlyPlanId || !cfg.annualPlanId) {
+        if (!cfg.configured || !cfg.clientId) {
           if (!cancelled) setSdkFailed(true);
           return;
         }
 
-        await loadPayPalSdk(cfg.clientId);
+        await loadPayPalCardSdk(cfg.clientId);
         if (cancelled || !containerRef.current || !window.paypal?.Buttons) return;
 
-        const planId = billingCycle === 'annual' ? cfg.annualPlanId : cfg.monthlyPlanId;
         containerRef.current.innerHTML = '';
 
         const buttons = window.paypal.Buttons({
@@ -120,15 +124,28 @@ export default function PayPalSubscribeButtons({
             shape: 'rect',
             color: 'blue',
             layout: 'vertical',
-            label: 'subscribe',
+            label: 'pay',
             height: 44,
           },
-          createSubscription: (_data: any, actions: any) => {
-            trackEvent('paypal_checkout_started', { billingCycle, source, method: 'smart_buttons' });
-            return actions.subscription.create({
-              plan_id: planId,
-              custom_id: userId,
+          createOrder: async () => {
+            trackEvent('paypal_checkout_started', { billingCycle, source, method: 'card_or_paypal_order' });
+            const { data: { session } } = await supabase.auth.getSession();
+            if (!session?.access_token) {
+              throw new Error('Please sign in first.');
+            }
+            const res = await fetch('/api/paypal/create-order', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${session.access_token}`,
+              },
+              body: JSON.stringify({ billingCycle }),
             });
+            const data = await res.json();
+            if (!res.ok || !data?.id) {
+              throw new Error(data?.error || 'Could not create order');
+            }
+            return data.id;
           },
           onApprove: async (data: any) => {
             setVerifying(true);
@@ -136,42 +153,42 @@ export default function PayPalSubscribeButtons({
               const { data: { session } } = await supabase.auth.getSession();
               if (!session?.access_token) throw new Error('Session expired. Please sign in again.');
 
-              const res = await fetch('/api/paypal/verify-subscription', {
+              const res = await fetch('/api/paypal/capture-order', {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
                   Authorization: `Bearer ${session.access_token}`,
                 },
-                body: JSON.stringify({ subscriptionId: data.subscriptionID }),
+                body: JSON.stringify({ orderId: data.orderID }),
               });
 
               const result = await res.json();
               if (!res.ok) {
-                throw new Error(result.error || 'Could not activate subscription');
+                throw new Error(result.error || 'Could not finalize payment');
               }
 
               await supabase.auth.refreshSession();
               trackEvent('purchase', {
                 currency: 'USD',
                 value: billingCycle === 'annual' ? 240 : 29,
-                payment_type: 'paypal_or_card',
+                payment_type: 'card_or_paypal',
                 plan: result.subscription?.plan,
               });
 
               if (onSuccess) {
                 onSuccess(result.subscription?.plan || (billingCycle === 'annual' ? 'pro_annual' : 'pro_monthly'));
               } else {
-                router.push(`/pricing?paypal_return=1&subscription_id=${encodeURIComponent(data.subscriptionID)}&next=${encodeURIComponent(returnPath)}`);
+                router.push(returnPath);
               }
             } catch (err: any) {
-              onError?.(err.message || 'Verification failed. Please refresh in a few seconds.');
+              onError?.(err.message || 'Payment capture failed. Please contact support if charged.');
             } finally {
               setVerifying(false);
             }
           },
           onError: (err: any) => {
-            console.error('[PayPal Smart Buttons] Error:', err);
-            onError?.('PayPal checkout encountered an error. You can also try the hosted checkout link below.');
+            console.error('[PayPal Card/Order Buttons] Error:', err);
+            onError?.('Checkout could not complete. Please verify your card details or use the auto-renewing PayPal option below.');
           },
         });
 
@@ -181,7 +198,7 @@ export default function PayPalSubscribeButtons({
           setSdkFailed(false);
         }
       } catch (err) {
-        console.warn('[PayPal Smart Buttons] Falling back to hosted checkout:', err);
+        console.warn('[PayPal Card/Order Buttons] Falling back to hosted subscription:', err);
         if (!cancelled) setSdkFailed(true);
       }
     };
@@ -192,8 +209,10 @@ export default function PayPalSubscribeButtons({
     };
   }, [authChecked, userId, billingCycle, returnPath, source, onSuccess, onError, router]);
 
-  const handleHostedFallback = async () => {
-    setFallbackLoading(true);
+  // Option 2: Hosted Auto-Renewing PayPal Subscription
+  const handleAutoRenewSubscription = async () => {
+    setSubLoading(true);
+    trackEvent('paypal_checkout_started', { billingCycle, source, method: 'hosted_subscription' });
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session?.access_token) {
@@ -212,16 +231,15 @@ export default function PayPalSubscribeButtons({
 
       const data = await res.json();
       if (!res.ok || !data.approveUrl) {
-        throw new Error(data.error || 'Could not start PayPal checkout');
+        throw new Error(data.error || 'Could not start PayPal subscription');
       }
       window.location.href = data.approveUrl;
     } catch (err: any) {
       onError?.(err.message || 'Could not start checkout');
-      setFallbackLoading(false);
+      setSubLoading(false);
     }
   };
 
-  // If user is not signed in yet, show a clean button that signs them in first
   if (authChecked && !userId) {
     return (
       <button
@@ -243,8 +261,8 @@ export default function PayPalSubscribeButtons({
         }}
       >
         {billingCycle === 'annual'
-          ? 'Sign In to Subscribe with Card or PayPal — $240/yr'
-          : 'Sign In to Subscribe with Card or PayPal — $29/mo'}
+          ? 'Sign In to Pay with Visa / Card or PayPal — $240/yr'
+          : 'Sign In to Pay with Visa / Card or PayPal — $29/mo'}
       </button>
     );
   }
@@ -263,72 +281,66 @@ export default function PayPalSubscribeButtons({
           marginBottom: '12px',
           fontWeight: 600,
         }}>
-          Activating your ClaimPilot Pro account...
+          Payment received! Activating your ClaimPilot Pro account...
         </div>
       )}
 
-      {/* White card container so PayPal's black Debit/Credit Card button & inline card form stay crisp & readable */}
+      {/* White card container so PayPal's black Debit/Credit Card button & inline Visa/Mastercard form stay crisp */}
       {!sdkFailed && (
         <div
           style={{
             background: '#ffffff',
             borderRadius: '12px',
-            padding: '12px',
-            minHeight: sdkReady ? 'auto' : '116px',
+            padding: '14px 12px 10px',
+            minHeight: sdkReady ? 'auto' : '124px',
           }}
         >
+          <div style={{
+            fontSize: '0.76rem',
+            fontWeight: 700,
+            color: '#334155',
+            textAlign: 'center',
+            marginBottom: '10px',
+          }}>
+            {billingCycle === 'annual'
+              ? '1-Year Pro Pass ($240) — Visa, Mastercard, Amex or PayPal (No PayPal account needed)'
+              : '30-Day Pro Pass ($29) — Visa, Mastercard, Amex or PayPal (No PayPal account needed)'}
+          </div>
           {!sdkReady && (
-            <div style={{ textAlign: 'center', color: '#475569', fontSize: '0.85rem', padding: '32px 0' }}>
-              Loading secure PayPal &amp; Credit/Debit Card checkout...
+            <div style={{ textAlign: 'center', color: '#475569', fontSize: '0.85rem', padding: '26px 0' }}>
+              Loading secure Card &amp; PayPal checkout...
             </div>
           )}
           <div ref={containerRef} />
         </div>
       )}
 
-      {/* Fallback hosted redirect button (shown prominently if SDK blocked, or subtly underneath) */}
-      {sdkFailed ? (
+      {/* Secondary option: Auto-renewing PayPal Subscription */}
+      <div style={{ textAlign: 'center', marginTop: '10px' }}>
         <button
           type="button"
-          disabled={fallbackLoading}
-          onClick={handleHostedFallback}
+          disabled={subLoading}
+          onClick={handleAutoRenewSubscription}
           style={{
-            width: '100%',
-            padding: '13px 18px',
-            borderRadius: '10px',
+            background: sdkFailed ? 'linear-gradient(90deg, #0070ba 0%, #003087 100%)' : 'none',
             border: 'none',
-            background: 'linear-gradient(90deg, #0070ba 0%, #003087 100%)',
-            color: '#fff',
-            fontWeight: 800,
-            fontSize: '0.96rem',
-            cursor: fallbackLoading ? 'wait' : 'pointer',
+            borderRadius: sdkFailed ? '10px' : '0',
+            width: sdkFailed ? '100%' : 'auto',
+            padding: sdkFailed ? '13px 18px' : '2px',
+            color: sdkFailed ? '#ffffff' : '#93c5fd',
+            fontSize: sdkFailed ? '0.95rem' : '0.8rem',
+            fontWeight: sdkFailed ? 800 : 600,
+            cursor: subLoading ? 'wait' : 'pointer',
+            textDecoration: sdkFailed ? 'none' : 'underline',
           }}
         >
-          {fallbackLoading
-            ? 'Redirecting to PayPal...'
+          {subLoading
+            ? 'Opening PayPal Subscription...'
             : billingCycle === 'annual'
-              ? 'Subscribe via PayPal / Card — $240/yr'
-              : 'Subscribe via PayPal / Card — $29/mo'}
+              ? 'Prefer automatic annual renewal? Subscribe via PayPal ($240/yr) →'
+              : 'Prefer automatic monthly renewal? Subscribe via PayPal ($29/mo) →'}
         </button>
-      ) : (
-        <div style={{ textAlign: 'center', marginTop: '8px' }}>
-          <button
-            type="button"
-            disabled={fallbackLoading}
-            onClick={handleHostedFallback}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: '#94a3b8',
-              fontSize: '0.78rem',
-              cursor: 'pointer',
-              textDecoration: 'underline',
-            }}
-          >
-            {fallbackLoading ? 'Opening hosted checkout...' : 'Prefer hosted PayPal page? Open full checkout →'}
-          </button>
-        </div>
-      )}
+      </div>
     </div>
   );
 }
