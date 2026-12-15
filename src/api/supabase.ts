@@ -42,27 +42,71 @@ export async function verifyIcdCode(code: string): Promise<CodeResult> {
 }
 
 
+export interface NcdCoverageRule {
+  cpt_code: string;
+  cpt_description?: string | null;
+  icd10_code: string;
+  icd10_description?: string | null;
+  ncd_reference?: string | null;
+  lcd_reference?: string | null;
+  necessity_rationale?: string | null;
+  modifier_requirements?: string[] | null;
+  frequency_limit?: number | null;
+  frequency_period?: string | null;
+  required_documentation?: string[] | null;
+}
+
 export interface CodeEnrichment {
   mue?: { mue_value: number; mai: string; rationale: string } | null;
   cliaWaived?: boolean;
   hcpcsUnit?: { unit_definition: string; unit_count: number; unit_measure: string } | null;
+  drugPricing?: { hcpcs_code: string; drug_name: string; asp_price: number | null; unit: string; effective_quarter: string } | null;
+  ndcCrosswalk?: Array<{ ndc_code: string; hcpcs_code: string; drug_name: string; dosage_form: string | null; strength: string | null; package_size: string | null }>;
+  ncdRules?: NcdCoverageRule[];
 }
 
 export async function getCodeEnrichment(code: string): Promise<CodeEnrichment> {
   const upper = code.trim().toUpperCase();
+  const isNdc = upper.startsWith('NDC-');
+  const ndcDigits = isNdc ? upper.replace('NDC-', '') : '';
+
   try {
-    const [mueRes, cliaRes, hcpcsRes] = await Promise.all([
+    const [mueRes, cliaRes, hcpcsRes, drugRes, ndcRes, ncdRes] = await Promise.all([
       supabase.from('cms_mue_limits').select('mue_value, mai, rationale').eq('code', upper).maybeSingle(),
       supabase.from('cms_clia_waived_codes').select('is_waived').eq('cpt_code', upper).maybeSingle(),
       supabase.from('cms_hcpcs_codes').select('unit_definition, unit_count, unit_measure').eq('hcpcs_code', upper).maybeSingle(),
+      supabase.from('cms_drug_pricing').select('hcpcs_code, drug_name, asp_price, unit, effective_quarter').eq('hcpcs_code', upper).maybeSingle(),
+      isNdc
+        ? supabase.from('cms_ndc_crosswalk').select('ndc_code, hcpcs_code, drug_name, dosage_form, strength, package_size').eq('ndc_code', ndcDigits).limit(5)
+        : supabase.from('cms_ndc_crosswalk').select('ndc_code, hcpcs_code, drug_name, dosage_form, strength, package_size').eq('hcpcs_code', upper).limit(8),
+      supabase.from('cpt_icd_mappings').select('cpt_code, cpt_description, icd10_code, icd10_description, ncd_reference, lcd_reference, necessity_rationale, modifier_requirements, frequency_limit, frequency_period, required_documentation').eq('cpt_code', upper).limit(12),
     ]);
     return {
       mue: mueRes.data || null,
       cliaWaived: Boolean(cliaRes.data?.is_waived),
       hcpcsUnit: hcpcsRes.data || null,
+      drugPricing: drugRes.data || null,
+      ndcCrosswalk: (ndcRes.data || []) as any[],
+      ncdRules: (ncdRes.data || []) as NcdCoverageRule[],
     };
   } catch {
     return {};
+  }
+}
+
+export async function getNcdCoverageRules(cptCode: string): Promise<NcdCoverageRule[]> {
+  const clean = (cptCode.replace(/^CPT\s*/i, '').trim().toUpperCase().match(/\b[A-Z0-9]{5}\b/) || [cptCode.trim().toUpperCase()])[0];
+  if (!clean) return [];
+  try {
+    const { data, error } = await supabase
+      .from('cpt_icd_mappings')
+      .select('cpt_code, cpt_description, icd10_code, icd10_description, ncd_reference, lcd_reference, necessity_rationale, modifier_requirements, frequency_limit, frequency_period, required_documentation')
+      .eq('cpt_code', clean)
+      .limit(20);
+    if (error || !data) return [];
+    return data as NcdCoverageRule[];
+  } catch {
+    return [];
   }
 }
 
@@ -322,19 +366,55 @@ export async function getClinicalRules(): Promise<any[]> {
   return data || [];
 }
 
-export async function getFeeSchedule(codes: string[]): Promise<any[]> {
+export async function getFeeSchedule(codes: string[], localityId?: string): Promise<any[]> {
   if (codes.length === 0) return [];
-  
-  const { data, error } = await supabaseCoding
-    .from('cms_fee_schedule')
-    .select('cpt_code, non_facility_fee, facility_fee')
-    .in('cpt_code', codes);
-    
-  if (error) {
-    console.warn('Failed to fetch fee schedule', error);
-    return [];
+  const cleanCodes = codes.map((c) => c.trim().toUpperCase()).filter(Boolean);
+  const foundMap = new Map<string, any>();
+
+  // 1. Official CY 2027 MPFS + CLFS Clinical Lab + CY 2027 DMEPOS + GPCI Locality engine
+  try {
+    if (typeof window === 'undefined') {
+      const { lookupFee2027 } = await import('@/app/api/cms-fees/route');
+      for (const c of cleanCodes) {
+        const hit = lookupFee2027(c, localityId);
+        if (hit) foundMap.set(c, hit);
+      }
+    } else {
+      const qs = new URLSearchParams({ codes: cleanCodes.join(',') });
+      if (localityId) qs.set('locality', localityId);
+      const res = await fetch(`/api/cms-fees?${qs.toString()}`);
+      if (res.ok) {
+        const json = await res.json();
+        for (const row of json?.results || []) {
+          foundMap.set(row.cpt_code, row);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('2027 fee lookup fallback:', err);
   }
-  return data || [];
+
+  // 2. Fallback to Project #2 cms_fee_schedule for any code not yet in 2027 file (e.g. G2211)
+  const missing = cleanCodes.filter((c) => !foundMap.has(c));
+  if (missing.length > 0) {
+    try {
+      const { data } = await supabaseCoding
+        .from('cms_fee_schedule')
+        .select('cpt_code, non_facility_fee, facility_fee')
+        .in('cpt_code', missing);
+      for (const row of data || []) {
+        foundMap.set(row.cpt_code, {
+          ...row,
+          source: 'MPFS_2026',
+          locality_label: 'National Average (CMS MPFS)',
+        });
+      }
+    } catch (err) {
+      console.warn('Fallback fee schedule error:', err);
+    }
+  }
+
+  return cleanCodes.map((c) => foundMap.get(c)).filter(Boolean);
 }
 
 
@@ -480,8 +560,8 @@ export async function searchCodeDictionary(query: string): Promise<{ cpt: any[],
           ? supabase.from('cms_discharge_scenarios').select('code, title, desc').eq('code', dischMatch[1].padStart(2, '0')).limit(5)
           : supabase.from('cms_discharge_scenarios').select('code, title, desc').or(`title.ilike.${exactTerm},desc.ilike.${exactTerm}`).limit(10))
       : Promise.resolve({ data: [] as any[] }),
-    /^(?:CO|PR|OA|PI)-?\d+$|^MA\d+$|^N\d+$/i.test(cleanQuery)
-      ? supabase.from('cms_denial_codes').select('code, description, group_name').ilike('code', `%${cleanQuery.replace(/^(CO|PR|OA|PI)(\d+)$/, '$1-$2')}%`).limit(10)
+    /^(?:CO|PR|OA|PI)-?\d+$|^MA\d+$|^M\d+$|^N\d+$/i.test(cleanQuery)
+      ? supabase.from('cms_denial_codes').select('code, description, group_name').ilike('code', `%${cleanQuery.replace(/^(CO|PR|OA|PI)(\d+)$/, '$1-$2')}%`).limit(12)
       : Promise.resolve({ data: [] as any[] }),
     /^[0-9A-Z]{9}X$/i.test(dotlessQuery) || /TAXONOMY/i.test(cleanQuery)
       ? supabase.from('cms_taxonomies').select('code, provider_type, classification, specialization').or(`code.ilike.${dotlessTerm},classification.ilike.${exactTerm},specialization.ilike.${exactTerm}`).limit(10)

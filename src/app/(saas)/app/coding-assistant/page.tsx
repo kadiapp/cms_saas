@@ -5,7 +5,7 @@ import * as Icon from 'react-feather';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { EMPTY_FORM } from '@/types';
 import { verifyNpi, type NpiResult } from '@/api/nppes';
-import { supabase, verifyCptCode, verifyIcdCode, getFeeSchedule, getCodeEnrichment, type CodeEnrichment, searchCodeDictionary, checkCodePair, getNcciConflictsForCode, getMedicalNecessity, logActivity } from '@/api/supabase';
+import { supabase, verifyCptCode, verifyIcdCode, getFeeSchedule, getCodeEnrichment, getNcdCoverageRules, type CodeEnrichment, type NcdCoverageRule, searchCodeDictionary, checkCodePair, getNcciConflictsForCode, getMedicalNecessity, logActivity } from '@/api/supabase';
 import { extractTextFromPdf } from '@/pdfTextExtractor';
 import { trackEvent as sendAnalyticsEvent, trackCodingSearch, trackSendToClaimEditor } from '@/utils/analytics';
 import { useSubscription, type GateReason } from '@/hooks/useSubscription';
@@ -149,6 +149,27 @@ export default function CodingAssistant() {
   const [selectedCodeType, setSelectedCodeType] = useState<'CPT' | 'ICD'>('CPT');
   const [selectedFee, setSelectedFee] = useState<any>(null);
   const [selectedEnrichment, setSelectedEnrichment] = useState<CodeEnrichment | null>(null);
+  const [openFdaInfo, setOpenFdaInfo] = useState<any>(null);
+  const [selectedLocality, setSelectedLocality] = useState<string>('');
+  const [localities, setLocalities] = useState<Array<{ id: string; state: string; name: string }>>([]);
+  const [medNecNcdRules, setMedNecNcdRules] = useState<NcdCoverageRule[]>([]);
+
+  useEffect(() => {
+    fetch('/api/cms-fees?list_localities=1')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d?.localities)) setLocalities(d.localities);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleLocalityChange = async (locId: string) => {
+    setSelectedLocality(locId);
+    if (selectedCodeType === 'CPT' && selectedCodeDetails?.code) {
+      const fees = await getFeeSchedule([selectedCodeDetails.code], locId || undefined);
+      if (fees && fees.length > 0) setSelectedFee(fees[0]);
+    }
+  };
   
   // Saved Codes (Favorites) State
   const [savedCodes, setSavedCodes] = useState<any[]>([]);
@@ -510,12 +531,17 @@ export default function CodingAssistant() {
 
     setIsMedNecLoading(true);
     setMedNecResults(null);
+    setMedNecNcdRules([]);
     setMedNecVisibleCount(120);
     setMedNecSearchedCode(queryToUse);
     try {
-      const results = await getMedicalNecessity(queryToUse);
+      const [results, ncdRules] = await Promise.all([
+        getMedicalNecessity(queryToUse),
+        getNcdCoverageRules(queryToUse),
+      ]);
       setMedNecResults(results);
-      logActivity('mednec_search', { code: queryToUse, count: results.length });
+      setMedNecNcdRules(ncdRules);
+      logActivity('mednec_search', { code: queryToUse, count: results.length + ncdRules.length });
     } catch (err) {
       console.error(err);
     } finally {
@@ -563,17 +589,27 @@ export default function CodingAssistant() {
     setSelectedCodeDetails(null);
     setSelectedFee(null);
     setSelectedEnrichment(null);
+    setOpenFdaInfo(null);
     try {
       if (type === 'CPT') {
         const [details, fees, enrichment] = await Promise.all([
           verifyCptCode(code),
-          getFeeSchedule([code]),
+          getFeeSchedule([code], selectedLocality || undefined),
           getCodeEnrichment(code),
         ]);
         setSelectedCodeDetails(details);
         setSelectedCodeType('CPT');
         if (fees && fees.length > 0) setSelectedFee(fees[0]);
         setSelectedEnrichment(enrichment);
+
+        // If user searched an NDC not in Medicare Part B ASP crosswalk, query live OpenFDA NDC API (0 MB DB storage)
+        if (code.toUpperCase().startsWith('NDC-') && (!enrichment?.ndcCrosswalk || enrichment.ndcCrosswalk.length === 0)) {
+          const digits = code.replace(/^NDC-/i, '');
+          fetch(`/api/openfda-ndc?ndc=${encodeURIComponent(digits)}`)
+            .then((r) => r.json())
+            .then((d) => { if (d?.found) setOpenFdaInfo(d); })
+            .catch(() => {});
+        }
       } else {
         const details = await verifyIcdCode(code);
         setSelectedCodeDetails(details);
@@ -1048,18 +1084,129 @@ export default function CodingAssistant() {
 
                 {selectedCodeType === 'CPT' && selectedFee && (
                   <div className="ca-detail-section fee-section">
-                    <h4>Medicare National Fee Schedule</h4>
-                    <div style={{ display: 'flex', gap: '40px', marginTop: '12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <h4 style={{ margin: 0 }}>
+                          {selectedFee.source === 'CLFS_2026Q4'
+                            ? 'Medicare Clinical Lab Fee Schedule (CLFS)'
+                            : selectedFee.source === 'DMEPOS_2027'
+                              ? '2027 Medicare DMEPOS Fee Schedule'
+                              : '2027 Medicare Physician Fee Schedule (RVU27A)'}
+                        </h4>
+                        {selectedFee.global_days && (
+                          <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'rgba(139, 92, 246, 0.18)', border: '1px solid rgba(139, 92, 246, 0.4)', color: '#c4b5fd' }}>
+                            Global Period: {selectedFee.global_days}
+                          </span>
+                        )}
+                      </div>
+                      {selectedFee.source === 'MPFS_2027' && localities.length > 0 && (
+                        <select
+                          aria-label="Select Medicare GPCI Locality"
+                          value={selectedLocality}
+                          onChange={(e) => handleLocalityChange(e.target.value)}
+                          style={{
+                            background: 'rgba(15, 23, 42, 0.9)',
+                            border: '1px solid rgba(59, 130, 246, 0.4)',
+                            color: '#e2e8f0',
+                            borderRadius: '6px',
+                            padding: '5px 10px',
+                            fontSize: '0.78rem',
+                            maxWidth: '240px',
+                          }}
+                        >
+                          <option value="">National Average (CY 2027)</option>
+                          {localities.map((l) => (
+                            <option key={l.id} value={l.id}>
+                              {l.state} — {l.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                    <div style={{ display: 'flex', gap: '40px', marginTop: '12px', flexWrap: 'wrap' }}>
                       <div>
-                        <div style={{ color: '#94a3b8', fontSize: '0.85rem', marginBottom: '4px' }}>Non-Facility (Office)</div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.85rem', marginBottom: '4px' }}>
+                          {selectedFee.source === 'CLFS_2026Q4'
+                            ? 'Medicare Lab Limit'
+                            : selectedFee.source === 'DMEPOS_2027'
+                              ? 'Ceiling / Non-Rural Rate'
+                              : 'Non-Facility (Office)'}
+                        </div>
                         <div className="fee-amount" style={{ margin: 0 }}>${Number(selectedFee.non_facility_fee).toFixed(2)}</div>
                       </div>
                       <div>
-                        <div style={{ color: '#94a3b8', fontSize: '0.85rem', marginBottom: '4px' }}>Facility (Hospital)</div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.85rem', marginBottom: '4px' }}>
+                          {selectedFee.source === 'DMEPOS_2027' ? 'Floor / Minimum Rate' : 'Facility (Hospital)'}
+                        </div>
                         <div className="fee-amount" style={{ margin: 0, color: '#a78bfa' }}>${Number(selectedFee.facility_fee).toFixed(2)}</div>
                       </div>
                     </div>
-                    <p className="fee-disclaimer" style={{ marginTop: '16px' }}>Rates vary by MAC and locality.</p>
+                    <p className="fee-disclaimer" style={{ marginTop: '14px' }}>
+                      {selectedFee.locality_label || 'Official CMS National Rate'} • Source: {selectedFee.source || 'CMS MPFS'}.
+                    </p>
+                  </div>
+                )}
+
+                {selectedCodeType === 'CPT' && selectedEnrichment?.drugPricing && (
+                  <div className="ca-detail-section" style={{ marginTop: '14px', padding: '14px 16px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.35)', borderRadius: '10px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
+                      <h4 style={{ margin: 0, color: '#34d399' }}>Medicare Part B ASP Drug Pricing ({selectedEnrichment.drugPricing.effective_quarter})</h4>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'rgba(16, 185, 129, 0.2)', color: '#a7f3d0' }}>
+                        CMS ASP+6% Limit
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '32px', flexWrap: 'wrap', alignItems: 'baseline' }}>
+                      <div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>Payment Allowance Limit</div>
+                        <div style={{ fontSize: '1.55rem', fontWeight: 800, color: '#34d399' }}>
+                          {selectedEnrichment.drugPricing.asp_price !== null
+                            ? `$${Number(selectedEnrichment.drugPricing.asp_price).toFixed(3)}`
+                            : 'Contractor Priced'}
+                        </div>
+                      </div>
+                      <div>
+                        <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>HCPCS Billing Unit</div>
+                        <div style={{ fontSize: '1rem', fontWeight: 700, color: '#f8fafc' }}>{selectedEnrichment.drugPricing.unit}</div>
+                      </div>
+                    </div>
+                    <div style={{ marginTop: '10px', fontSize: '0.82rem', color: '#fde68a', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '8px 10px', borderRadius: '6px' }}>
+                      <strong>JW / JZ Wastage Rule:</strong> Single-dose vials require Modifier <strong>JZ</strong> (zero drug wasted) or a separate line with Modifier <strong>JW</strong> (discarded amount) + 11-digit NDC in Box 24D.
+                    </div>
+                  </div>
+                )}
+
+                {selectedCodeType === 'CPT' && selectedEnrichment?.ndcCrosswalk && selectedEnrichment.ndcCrosswalk.length > 0 && (
+                  <div className="ca-detail-section" style={{ marginTop: '14px', padding: '14px 16px', background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(99, 102, 241, 0.35)', borderRadius: '10px' }}>
+                    <h4 style={{ margin: '0 0 10px', color: '#a5b4fc' }}>Official CMS FDA NDC-to-HCPCS Crosswalk (Box 24D Shaded Line)</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
+                      {selectedEnrichment.ndcCrosswalk.map((row) => (
+                        <div key={row.ndc_code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '8px 10px', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', fontSize: '0.83rem' }}>
+                          <div>
+                            <strong style={{ color: '#fff', fontFamily: 'monospace' }}>N4{row.ndc_code}</strong>{' '}
+                            <span style={{ color: '#cbd5e1' }}>— {row.drug_name}</span>
+                            {row.strength && <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>Units: {row.strength} • Dosage: {row.dosage_form || 'Standard'}</div>}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCode(`N4${row.ndc_code} UN1`)}
+                            style={{ padding: '4px 10px', borderRadius: '5px', border: '1px solid rgba(99, 102, 241, 0.45)', background: 'rgba(99, 102, 241, 0.16)', color: '#c7d2fe', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
+                          >
+                            {copiedCode === `N4${row.ndc_code} UN1` ? '✓ Copied' : 'Copy Box 24D'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {selectedCodeType === 'CPT' && openFdaInfo && (
+                  <div className="ca-detail-section" style={{ marginTop: '14px', padding: '14px 16px', background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(56, 189, 248, 0.35)', borderRadius: '10px' }}>
+                    <h4 style={{ margin: '0 0 8px', color: '#38bdf8' }}>Live OpenFDA NDC Directory Match</h4>
+                    <div style={{ fontSize: '0.86rem', color: '#e2e8f0', lineHeight: 1.5 }}>
+                      <div><strong>Drug:</strong> {openFdaInfo.brand_name} {openFdaInfo.generic_name ? `(${openFdaInfo.generic_name})` : ''}</div>
+                      <div><strong>Labeler:</strong> {openFdaInfo.labeler_name || 'N/A'} • <strong>Form:</strong> {openFdaInfo.dosage_form || 'N/A'}</div>
+                      <div><strong>CMS-1500 Box 24D Format:</strong> <code style={{ color: '#4ade80' }}>{openFdaInfo.box24d_format}</code></div>
+                    </div>
                   </div>
                 )}
 
@@ -1566,13 +1713,73 @@ export default function CodingAssistant() {
                 })()}
               </div>
             )}
-            {medNecResults && medNecResults.length === 0 && (
+            {medNecNcdRules.length > 0 && (
+              <div className="ca-ncci-result" style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.38)', marginTop: '24px' }}>
+                <div className="ca-ncci-result-header" style={{ color: '#10b981', marginBottom: '14px', flexWrap: 'wrap', gap: '12px' }}>
+                  <Icon.Shield size={24} />
+                  <div style={{ flex: 1 }}>
+                    <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem', color: '#fff' }}>
+                      Official CMS National Coverage (NCD) &amp; Preventive Rules — {medNecSearchedCode}
+                    </h3>
+                    <p style={{ margin: 0, fontSize: '0.88rem', color: '#a7f3d0' }}>
+                      Policy Reference: <strong>{medNecNcdRules[0].ncd_reference || 'CMS National Coverage Policy'}</strong>
+                      {medNecNcdRules[0].frequency_period ? ` • Frequency: ${medNecNcdRules[0].frequency_period}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-primary ca-btn"
+                    onClick={() => handleQuickAddToClaim({ cpt: medNecSearchedCode, icd: medNecNcdRules[0].icd10_code })}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', padding: '8px 14px' }}
+                  >
+                    <Icon.Send size={14} /> Add {medNecSearchedCode} + {medNecNcdRules[0].icd10_code} to Claim →
+                  </button>
+                </div>
+
+                {medNecNcdRules[0].modifier_requirements && medNecNcdRules[0].modifier_requirements.length > 0 && (
+                  <div style={{ marginBottom: '14px', padding: '10px 12px', borderRadius: '8px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.35)', fontSize: '0.86rem', color: '#fde68a' }}>
+                    <strong>Modifier &amp; Billing Rule:</strong> {medNecNcdRules[0].modifier_requirements.join(' • ')}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  {medNecNcdRules.map((rule, idx) => (
+                    <div key={idx} style={{ padding: '12px 14px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.78)', border: '1px solid rgba(255,255,255,0.1)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: '220px' }}>
+                        <div style={{ fontSize: '0.95rem', fontWeight: 700, color: '#fff' }}>
+                          <span style={{ color: '#34d399', fontFamily: 'monospace' }}>{rule.icd10_code}</span> — {rule.icd10_description}
+                        </div>
+                        {rule.necessity_rationale && (
+                          <div style={{ fontSize: '0.83rem', color: '#94a3b8', marginTop: '4px' }}>{rule.necessity_rationale}</div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleQuickAddToClaim({ cpt: medNecSearchedCode, icd: rule.icd10_code })}
+                        style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid rgba(16, 185, 129, 0.45)', background: 'rgba(16, 185, 129, 0.16)', color: '#a7f3d0', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                      >
+                        + Add {rule.icd10_code} to Box 21
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                {medNecNcdRules[0].required_documentation && medNecNcdRules[0].required_documentation.length > 0 && (
+                  <div style={{ marginTop: '14px', fontSize: '0.84rem', color: '#cbd5e1' }}>
+                    <strong>Audit Documentation Checklist:</strong>{' '}
+                    {medNecNcdRules[0].required_documentation.join(' • ')}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {medNecResults && medNecResults.length === 0 && medNecNcdRules.length === 0 && (
               <div className="ca-ncci-result" style={{ background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', marginTop: '24px' }}>
                 <div className="ca-ncci-result-header" style={{ color: '#f59e0b' }}>
                   <Icon.Info size={24} />
                   <div>
                     <h3 style={{ margin: '0 0 4px 0', fontSize: '1.1rem' }}>No specific LCD/NCD rules found</h3>
-                    <p style={{ margin: 0, fontSize: '0.9rem', color: '#94a3b8' }}>We couldn't find a strict national coverage list for {medNecSearchedCode}. Standard medical necessity documentation rules apply.</p>
+                    <p style={{ margin: 0, fontSize: '0.9rem', color: '#94a3b8' }}>We couldn&apos;t find a strict national coverage list for {medNecSearchedCode}. Standard medical necessity documentation rules apply.</p>
                   </div>
                 </div>
               </div>
