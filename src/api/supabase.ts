@@ -355,14 +355,28 @@ export async function getPayerRules(payerId: string) {
 
 export async function checkNcciEdits(codes: string[]): Promise<any[]> {
   if (codes.length < 2) return [];
-  
-  // We need to check if any pair of codes in the claim are mutually exclusive
-  // We query where code_1 in (codes) and code_2 in (codes)
+  const cleanCodes = codes.map((c) => c.trim().toUpperCase()).filter(Boolean);
+
+  // Use official 2027-Q1 NCCI PTP overlay API (base Project #2 + 2026-Q4/2027-Q1 CMS additions, deletions & CCMI updates)
+  try {
+    if (typeof window === 'undefined') {
+      const { queryNcciForCodeList } = await import('@/lib/ncci2027');
+      return await queryNcciForCodeList(cleanCodes);
+    }
+    const res = await fetch(`/api/ncci-check?codes=${encodeURIComponent(cleanCodes.join(','))}`);
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.results)) return json.results;
+    }
+  } catch (err) {
+    console.warn('2027-Q1 NCCI overlay fallback:', err);
+  }
+
   const { data, error } = await supabaseCoding
     .from('cms_ncci_edits')
     .select('code_1, code_2, modifier_indicator')
-    .in('code_1', codes)
-    .in('code_2', codes);
+    .in('code_1', cleanCodes)
+    .in('code_2', cleanCodes);
     
   if (error) {
     console.warn('Failed to fetch NCCI edits', error);
@@ -436,16 +450,34 @@ export async function getFeeSchedule(codes: string[], localityId?: string): Prom
 
 
 export async function getNcciConflictsForCode(code: string): Promise<any[]> {
-  // Queries NCCI edits where the given code is either code_1 or code_2
+  const upper = code.trim().toUpperCase();
+  if (!upper) return [];
+
+  // Use official 2027-Q1 NCCI PTP overlay API (base Project #2 + 2026-Q4/2027-Q1 CMS additions, deletions & CCMI updates)
+  try {
+    if (typeof window === 'undefined') {
+      const { queryNcciForSingleCode } = await import('@/lib/ncci2027');
+      return await queryNcciForSingleCode(upper);
+    }
+    const res = await fetch(`/api/ncci-check?code=${encodeURIComponent(upper)}`);
+    if (res.ok) {
+      const json = await res.json();
+      if (Array.isArray(json?.results)) return json.results;
+    }
+  } catch (err) {
+    console.warn('2027-Q1 NCCI single-code overlay fallback:', err);
+  }
+
+  // Fallback: direct Project #2 query
   const { data: data1, error: error1 } = await supabaseCoding
     .from('cms_ncci_edits')
     .select('code_1, code_2, modifier_indicator')
-    .eq('code_1', code);
+    .eq('code_1', upper);
     
   const { data: data2, error: error2 } = await supabaseCoding
     .from('cms_ncci_edits')
     .select('code_1, code_2, modifier_indicator')
-    .eq('code_2', code);
+    .eq('code_2', upper);
 
   if (error1 || error2) {
     console.warn('Failed to fetch NCCI conflicts', error1 || error2);
