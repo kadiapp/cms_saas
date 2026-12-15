@@ -1283,7 +1283,9 @@ export default function CodingAssistant() {
                     )}
                     {selectedEnrichment.cliaWaived && (
                       <div style={{ fontSize: '0.88rem', color: '#10b981', fontWeight: 600 }}>
-                        ✓ CLIA-Waived Laboratory Test — Append Modifier QW in CMS-1500 Box 24D
+                        {selectedEnrichment.cliaDescription?.includes('NOT required')
+                          ? '✓ CLIA-Waived Laboratory Test — Modifier QW is NOT required for this test per CMS'
+                          : '✓ CLIA-Waived Laboratory Test — Append Modifier QW in CMS-1500 Box 24D'}
                       </div>
                     )}
                   </div>

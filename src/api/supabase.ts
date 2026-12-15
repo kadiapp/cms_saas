@@ -62,6 +62,7 @@ export interface NcdCoverageRule {
 export interface CodeEnrichment {
   mue?: { mue_value: number; mai: string; rationale: string } | null;
   cliaWaived?: boolean;
+  cliaDescription?: string | null;
   hcpcsUnit?: { unit_definition: string; unit_count: number; unit_measure: string } | null;
   drugPricing?: { hcpcs_code: string; drug_name: string; asp_price: number | null; unit: string; effective_quarter: string } | null;
   ndcCrosswalk?: Array<{ ndc_code: string; hcpcs_code: string; drug_name: string; dosage_form: string | null; strength: string | null; package_size: string | null }>;
@@ -76,7 +77,7 @@ export async function getCodeEnrichment(code: string): Promise<CodeEnrichment> {
   try {
     const [mueRes, cliaRes, hcpcsRes, drugRes, ndcRes, ncdRes] = await Promise.all([
       supabase.from('cms_mue_limits').select('mue_value, mai, rationale').eq('code', upper).maybeSingle(),
-      supabase.from('cms_clia_waived_codes').select('is_waived').eq('cpt_code', upper).maybeSingle(),
+      supabase.from('cms_clia_waived_codes').select('is_waived, description').eq('cpt_code', upper).maybeSingle(),
       supabase.from('cms_hcpcs_codes').select('unit_definition, unit_count, unit_measure').eq('hcpcs_code', upper).maybeSingle(),
       supabase.from('cms_drug_pricing').select('hcpcs_code, drug_name, asp_price, unit, effective_quarter').eq('hcpcs_code', upper).maybeSingle(),
       isNdc
@@ -87,6 +88,7 @@ export async function getCodeEnrichment(code: string): Promise<CodeEnrichment> {
     return {
       mue: mueRes.data || null,
       cliaWaived: Boolean(cliaRes.data?.is_waived),
+      cliaDescription: cliaRes.data?.description || null,
       hcpcsUnit: hcpcsRes.data || null,
       drugPricing: drugRes.data || null,
       ndcCrosswalk: (ndcRes.data || []) as any[],
