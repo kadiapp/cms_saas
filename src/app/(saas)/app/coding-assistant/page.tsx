@@ -10,6 +10,7 @@ import { extractTextFromPdf } from '@/pdfTextExtractor';
 import { trackEvent as sendAnalyticsEvent, trackCodingSearch, trackSendToClaimEditor } from '@/utils/analytics';
 import { useSubscription, type GateReason } from '@/hooks/useSubscription';
 import UpgradeModal from '@/components/UpgradeModal';
+import DrugUnitCalculator from '@/components/DrugUnitCalculator';
 import './CodingAssistant.css';
 
 function ProgressiveAutoCoderText() {
@@ -395,6 +396,17 @@ export default function CodingAssistant() {
       if (cleanCpt.startsWith('NDC-')) {
         const ndc11 = cleanCpt.replace('NDC-', '');
         savedForm.additionalClaimInfo = `N4${ndc11} UN1`;
+      } else if (cleanCpt.startsWith('POS-')) {
+        const pos2 = cleanCpt.replace('POS-', '').slice(0, 2);
+        const targetIdx = savedForm.serviceLines.findIndex((l: any) => l.cptCode);
+        savedForm.serviceLines[targetIdx !== -1 ? targetIdx : 0].placeOfService = pos2;
+      } else if (/^[A-Z0-9]{2}$/.test(cleanCpt)) {
+        const targetIdx = savedForm.serviceLines.findIndex((l: any) => l.cptCode);
+        const line = savedForm.serviceLines[targetIdx !== -1 ? targetIdx : 0];
+        if (!line.modifier1) line.modifier1 = cleanCpt;
+        else if (!line.modifier2) line.modifier2 = cleanCpt;
+        else if (!line.modifier3) line.modifier3 = cleanCpt;
+        else line.modifier4 = cleanCpt;
       } else if (cleanCpt.startsWith('FL17-')) {
         savedForm.dischargeStatus = cleanCpt.replace('FL17-', '');
       } else if (/^[0-9A-Z]{9}X$/i.test(cleanCpt)) {
@@ -423,6 +435,39 @@ export default function CodingAssistant() {
     }
 
     logActivity('send_to_claim', opts);
+    localStorage.setItem('cms1500_autosave', JSON.stringify(savedForm));
+    router.push('/app/editor');
+  };
+
+  const handleSendDrugLinesToClaim = (lines: Array<{ cpt: string; units: number; modifier?: string; charge?: number }>) => {
+    if (!lines.length) return;
+    trackEvent('send_to_claim_clicked', { source: 'drug_unit_calculator', cpt: lines[0].cpt, lineCount: lines.length });
+    trackSendToClaimEditor('drug_unit_calculator', lines[0].cpt, 'CPT');
+    let savedForm;
+    try {
+      const saved = localStorage.getItem('cms1500_autosave');
+      savedForm = saved ? JSON.parse(saved) : JSON.parse(JSON.stringify(EMPTY_FORM));
+    } catch (e) {
+      savedForm = JSON.parse(JSON.stringify(EMPTY_FORM));
+    }
+    if (!savedForm.serviceLines) savedForm.serviceLines = JSON.parse(JSON.stringify(EMPTY_FORM.serviceLines));
+
+    let nextIdx = savedForm.serviceLines.findIndex((l: any) => !l.cptCode);
+    if (nextIdx === -1) nextIdx = 0;
+
+    lines.forEach((dl) => {
+      if (!savedForm.serviceLines[nextIdx]) return;
+      const row = savedForm.serviceLines[nextIdx];
+      row.cptCode = dl.cpt.toUpperCase();
+      row.daysUnits = String(dl.units);
+      if (dl.modifier) row.modifier1 = dl.modifier;
+      if (typeof dl.charge === 'number') row.charges = dl.charge.toFixed(2);
+      if (!row.placeOfService) row.placeOfService = '11';
+      if (!row.diagnosisPointer) row.diagnosisPointer = 'A';
+      nextIdx += 1;
+    });
+
+    logActivity('send_to_claim', { source: 'drug_unit_calculator', lines });
     localStorage.setItem('cms1500_autosave', JSON.stringify(savedForm));
     router.push('/app/editor');
   };
@@ -906,7 +951,7 @@ export default function CodingAssistant() {
                 <Icon.Search size={20} className="ca-search-icon" />
                 <input 
                   type="text" 
-                  placeholder="Search by code (e.g. 99214, J1756) or keyword (e.g. injection, diabetes)..." 
+                  placeholder="Search CPT (99214, J1885), ICD-10, Modifier (25, 59, XE), POS (POS 11, POS 02), Denial (CO-16), or keyword..." 
                   value={dictQuery}
                   onChange={(e) => {
                     setDictQuery(e.target.value);
@@ -1172,6 +1217,13 @@ export default function CodingAssistant() {
                     <div style={{ marginTop: '10px', fontSize: '0.82rem', color: '#fde68a', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '8px 10px', borderRadius: '6px' }}>
                       <strong>JW / JZ Wastage Rule:</strong> Single-dose vials require Modifier <strong>JZ</strong> (zero drug wasted) or a separate line with Modifier <strong>JW</strong> (discarded amount) + 11-digit NDC in Box 24D.
                     </div>
+                    <DrugUnitCalculator
+                      hcpcsCode={selectedEnrichment.drugPricing.hcpcs_code}
+                      aspPrice={selectedEnrichment.drugPricing.asp_price}
+                      billingUnitStr={selectedEnrichment.drugPricing.unit}
+                      mueLimit={selectedEnrichment.mue?.mue_value ?? null}
+                      onSendLinesToClaim={handleSendDrugLinesToClaim}
+                    />
                   </div>
                 )}
 
@@ -1236,6 +1288,37 @@ export default function CodingAssistant() {
                     )}
                   </div>
                 )}
+
+                {selectedCodeType === 'CPT' && selectedEnrichment?.ncdRules && selectedEnrichment.ncdRules.length > 0 && (
+                  <div className="ca-detail-section" style={{ marginTop: '14px', padding: '14px 16px', background: 'rgba(16, 185, 129, 0.07)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '10px' }}>
+                    <h4 style={{ margin: '0 0 10px', color: '#34d399' }}>Official CMS Coverage, NCD &amp; Billing Policy</h4>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                      {selectedEnrichment.ncdRules.slice(0, 4).map((rule, idx) => (
+                        <div key={`${rule.cpt_code}-${rule.icd10_code}-${idx}`} style={{ padding: '10px 12px', borderRadius: '8px', background: 'rgba(15, 23, 42, 0.65)', border: '1px solid rgba(255,255,255,0.08)', fontSize: '0.84rem', color: '#e2e8f0', lineHeight: 1.5 }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px', marginBottom: '4px' }}>
+                            <strong style={{ color: '#fff' }}>
+                              {rule.ncd_reference || rule.lcd_reference || 'CMS Coverage Policy'}
+                            </strong>
+                            {rule.icd10_code && (
+                              <span style={{ fontSize: '0.74rem', padding: '2px 8px', borderRadius: '999px', background: 'rgba(59,130,246,0.18)', color: '#93c5fd', fontFamily: 'monospace', fontWeight: 700 }}>
+                                {rule.icd10_code}{rule.icd10_description ? ` — ${rule.icd10_description}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          {rule.necessity_rationale && <p style={{ margin: '4px 0 6px', color: '#cbd5e1' }}>{rule.necessity_rationale}</p>}
+                          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '0.78rem', color: '#94a3b8' }}>
+                            {Array.isArray(rule.modifier_requirements) && rule.modifier_requirements.length > 0 && (
+                              <span><strong style={{ color: '#fbbf24' }}>Modifiers:</strong> {rule.modifier_requirements.join(', ')}</span>
+                            )}
+                            {rule.frequency_period && (
+                              <span><strong style={{ color: '#a5b4fc' }}>Frequency:</strong> {rule.frequency_limit ? `${rule.frequency_limit} / ` : ''}{rule.frequency_period}</span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 
                 {selectedCodeType === 'CPT' && (
                   <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginTop: '20px', paddingTop: '16px', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
@@ -1247,7 +1330,7 @@ export default function CodingAssistant() {
                     >
                       <Icon.Send size={16} /> Add {selectedCodeDetails.code} to CMS-1500 Claim →
                     </button>
-                    {!selectedCodeDetails.code.startsWith('FL17-') && !selectedCodeDetails.code.startsWith('NDC-') && (
+                    {/^[A-Z0-9]{5}$/.test(selectedCodeDetails.code) && (
                       <>
                         <button
                           type="button"

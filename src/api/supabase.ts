@@ -1,4 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
+import posCatalog from '@/data/cms_pos_2027.json';
+
+const POS_CODES: Array<{ code: string; name: string; description: string }> = (posCatalog as any).codes || [];
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -141,6 +144,18 @@ export async function verifyCptCode(code: string): Promise<CodeResult> {
   const upper = code.trim().toUpperCase();
   const ndc = parseNdcCode(upper);
   if (ndc.length > 0) return ndc[0];
+
+  if (upper.startsWith('POS-')) {
+    const posCode = upper.replace('POS-', '').padStart(2, '0');
+    const pos = POS_CODES.find((p) => p.code === posCode);
+    if (pos) {
+      return {
+        code: `POS-${pos.code}`,
+        short_description: `CMS Place of Service ${pos.code}: ${pos.name}`,
+        long_description: `${pos.description}\n\nCMS-1500 Claim Placement: Report "${pos.code}" in Box 24B (Place of Service) for every service line rendered in this setting.`,
+      };
+    }
+  }
 
   if (upper.startsWith('FL17-')) {
     const dischCode = upper.replace('FL17-', '').padStart(2, '0');
@@ -545,16 +560,25 @@ export async function searchCodeDictionary(query: string): Promise<{ cpt: any[],
     icdOrCondition = `${tokenCodeClause}code.ilike.${dotlessTerm},code.ilike.${exactTerm},and(${shortDescAnds}),and(${longDescAnds})`;
   }
 
-  // Search CPT, ICD-10, real UB-04 Discharge Scenarios, real Denial Codes, and real HCPCS Modifiers in parallel
+  // Search CPT, ICD-10, official CMS POS codes, UB-04 Discharge Scenarios, X12 Denial Codes, and CPT/HCPCS Modifiers in parallel
   const dischMatch = cleanQuery.match(/^(?:FL17-|DISCHARGE(?:\s+STATUS)?(?:\s+CODE)?\s*)?(\d{1,2})$/);
   const isDischargeQuery = Boolean(dischMatch) || /DISCHARGE|FL\s*17|\bIRF\b|\bSNF\b|\bLTCH\b|NURSING HOME|SWING BED|HOSPICE|\bAMA\b/i.test(cleanQuery);
+
+  const posExplicitMatch = cleanQuery.match(/^(?:POS|PLACE\s+OF\s+SERVICE|BOX\s*24B)[\s-]*(\d{1,2})$/i);
+  const isPosKeywordQuery = Boolean(posExplicitMatch) || /^\d{2}$/.test(cleanQuery) || /\bPOS\b|PLACE OF SERVICE|BOX\s*24B|TELEHEALTH|EMERGENCY ROOM|AMBULATORY SURGICAL|URGENT CARE|SKILLED NURSING|INPATIENT HOSPITAL|OUTPATIENT HOSPITAL|OFFICE|HOME HEALTH|HOSPICE|INDEPENDENT LAB/i.test(cleanQuery);
+
+  const modMatch = cleanQuery.match(/^(?:MODIFIER|MOD)?[\s-]*([A-Z0-9]{2})$/i);
+  const modCandidate = modMatch ? modMatch[1].toUpperCase() : null;
+  const isModifierKeyword = /\bMODIFIER\b/i.test(cleanQuery);
 
   const [cptRes, icdRes, hcpcsRes, dischRes, denialRes, taxRes] = await Promise.all([
     supabase.from('cms_cpt_codes').select('code, short_description').or(cptOrCondition).limit(20),
     supabase.from('cms_icd10_codes').select('code, short_description').or(icdOrCondition).limit(20),
-    cleanQuery.length === 2
-      ? supabase.from('cms_hcpcs_codes').select('hcpcs_code, short_description').eq('hcpcs_code', cleanQuery).limit(5)
-      : Promise.resolve({ data: [] as any[] }),
+    modCandidate
+      ? supabase.from('cms_hcpcs_codes').select('hcpcs_code, short_description, unit_measure').eq('hcpcs_code', modCandidate).limit(5)
+      : isModifierKeyword
+        ? supabase.from('cms_hcpcs_codes').select('hcpcs_code, short_description, unit_measure').or(`short_description.ilike.${exactTerm},long_description.ilike.${exactTerm}`).limit(10)
+        : Promise.resolve({ data: [] as any[] }),
     isDischargeQuery
       ? (dischMatch
           ? supabase.from('cms_discharge_scenarios').select('code, title, desc').eq('code', dischMatch[1].padStart(2, '0')).limit(5)
@@ -569,6 +593,22 @@ export async function searchCodeDictionary(query: string): Promise<{ cpt: any[],
   ]);
 
   const ndcResults = parseNdcCode(query);
+
+  const posMapped: CodeResult[] = isPosKeywordQuery
+    ? POS_CODES.filter((p) => {
+        if (posExplicitMatch) return p.code === posExplicitMatch[1].padStart(2, '0');
+        if (/^\d{2}$/.test(cleanQuery)) return p.code === cleanQuery;
+        const cleanSearch = cleanQuery.replace(/\b(?:POS|PLACE OF SERVICE|BOX\s*24B)\b/gi, '').trim();
+        if (!cleanSearch) return ['11', '02', '10', '21', '22', '23', '24', '12', '31', '81'].includes(p.code);
+        return p.name.toUpperCase().includes(cleanSearch) || p.description.toUpperCase().includes(cleanSearch);
+      })
+        .slice(0, 10)
+        .map((p) => ({
+          code: `POS-${p.code}`,
+          short_description: `CMS Place of Service ${p.code}: ${p.name}`,
+        }))
+    : [];
+
   const dischMapped: CodeResult[] = (dischRes.data || []).map((d: any) => ({
     code: `FL17-${d.code}`,
     short_description: `UB-04 Status ${d.code}: ${d.title} — ${d.desc}`,
@@ -579,7 +619,7 @@ export async function searchCodeDictionary(query: string): Promise<{ cpt: any[],
   }));
   const hcpcsMapped: CodeResult[] = (hcpcsRes.data || []).map((h: any) => ({
     code: h.hcpcs_code,
-    short_description: `HCPCS Modifier ${h.hcpcs_code}: ${h.short_description}`,
+    short_description: `${/^\d{2}$/.test(h.hcpcs_code) ? 'CPT Modifier' : h.hcpcs_code.length === 2 ? 'HCPCS Modifier' : 'HCPCS'} ${h.hcpcs_code}: ${h.short_description}`,
   }));
   const taxMapped: CodeResult[] = (taxRes.data || []).map((t: any) => ({
     code: t.code,
@@ -588,7 +628,7 @@ export async function searchCodeDictionary(query: string): Promise<{ cpt: any[],
 
   const seenCpt = new Set<string>();
   const mergedCpt: CodeResult[] = [];
-  for (const item of [...ndcResults, ...dischMapped, ...denialMapped, ...taxMapped, ...hcpcsMapped, ...(cptRes.data || [])]) {
+  for (const item of [...ndcResults, ...posMapped, ...hcpcsMapped, ...dischMapped, ...denialMapped, ...taxMapped, ...(cptRes.data || [])]) {
     if (!seenCpt.has(item.code)) {
       seenCpt.add(item.code);
       mergedCpt.push(item);

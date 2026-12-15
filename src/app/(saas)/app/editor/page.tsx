@@ -17,6 +17,9 @@ import { preScrubClaim } from '@/api/clearinghouse';
 import { trackEvent as sendAnalyticsEvent, trackClaimScrubbed, trackClaimExported, trackAiAutofillTriggered } from '@/utils/analytics';
 import { useSubscription, FREE_MAX_SAVED_CLAIMS, type GateReason } from '@/hooks/useSubscription';
 import UpgradeModal from '@/components/UpgradeModal';
+import cmsPosData from '@/data/cms_pos_2027.json';
+
+const CMS_POS_LIST: Array<{ code: string; name: string }> = (cmsPosData as any).codes || [];
 
 // ============================================================
 // Tiny icon components (inline SVG)
@@ -1927,7 +1930,8 @@ const [isSaving, setIsSaving] = useState(false);
                           </div>
                         </td>
                         <td style={{ minWidth: 50 }}>
-                          <input id={`field-svc-pos-${i}`} type="text" placeholder="11" maxLength={2}
+                          <input id={`field-svc-pos-${i}`} type="text" placeholder="11" maxLength={2} list="cms-pos-datalist"
+                            title="Official CMS Place of Service Code (Box 24B)"
                             value={line.placeOfService} onChange={e => setLine(line.id, 'placeOfService', e.target.value)} />
                         </td>
                         <td style={{ minWidth: 40 }}>
@@ -2003,6 +2007,11 @@ const [isSaving, setIsSaving] = useState(false);
                     ))}
                   </tbody>
                 </table>
+                <datalist id="cms-pos-datalist">
+                  {CMS_POS_LIST.map((p) => (
+                    <option key={p.code} value={p.code}>{`${p.code} — ${p.name}`}</option>
+                  ))}
+                </datalist>
               </div>
               <button id="btn-add-line" className="add-line-btn" onClick={addLine}>
                 <Icon.Plus /> Add Line
