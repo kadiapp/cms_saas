@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/api/supabase';
 import type { User } from '@supabase/supabase-js';
 
@@ -123,6 +123,12 @@ export function useSubscription() {
       ? FREE_DAILY_LOOKUP_LIMIT
       : ANON_DAILY_LOOKUP_LIMIT;
 
+  // Keep refs so early setTimeout(..., 50) calls on mount never bypass server quota via stale closure
+  const loadingRef = useRef(loading);
+  const isProRef = useRef(isPro);
+  loadingRef.current = loading;
+  isProRef.current = isPro;
+
   /**
    * Server-side tamper-proof check & consume (survives Incognito / Private windows & cleared storage).
    */
@@ -133,7 +139,8 @@ export function useSubscription() {
       used: number;
       limit: number;
     }> => {
-      if (isPro) {
+      // Only skip the server call once initial status has finished loading AND user is confirmed Pro/free-mode
+      if (!loadingRef.current && isProRef.current) {
         return { allowed: true, used: 0, limit: Infinity };
       }
 
@@ -153,12 +160,15 @@ export function useSubscription() {
 
         const data = await res.json();
         if (res.ok && typeof data?.allowed === 'boolean') {
+          if (typeof data.paywallEnabled === 'boolean') {
+            setPaywallEnabled(data.paywallEnabled);
+          }
           if (typeof data.used === 'number') {
             if (kind === 'lookup') setDailyLookups(data.used);
             if (kind === 'pdf') setDailyPdfExports(data.used);
             if (kind === 'ai') setDailyAiRuns(data.used);
           }
-          if (data.isPro) {
+          if (data.paywallEnabled === false || data.isPro) {
             return { allowed: true, used: 0, limit: Infinity };
           }
           return {

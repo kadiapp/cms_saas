@@ -166,6 +166,7 @@ export async function POST(request: Request) {
       if (isProActive(sub)) {
         return NextResponse.json({
           allowed: true,
+          paywallEnabled: true,
           isPro: true,
           used: 0,
           limit: 999999,
@@ -186,6 +187,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           allowed: false,
+          paywallEnabled: true,
           isPro: false,
           reason: user ? 'upgrade_required' : 'signup_required',
           used,
@@ -210,6 +212,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       allowed: true,
+      paywallEnabled: true,
       isPro: false,
       used: nextUsed,
       limit,
