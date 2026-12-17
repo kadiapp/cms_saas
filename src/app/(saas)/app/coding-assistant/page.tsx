@@ -66,6 +66,20 @@ export default function CodingAssistant() {
     return true;
   };
 
+  const showProPreviewGate = paywallEnabled && !isPro;
+
+  const openProFeatureGate = (featureKey: string, featureLabel: string) => {
+    sendAnalyticsEvent('pro_feature_clicked', {
+      feature: featureKey,
+      code: selectedCodeDetails?.code || medNecSearchedCode || '',
+    });
+    logActivity('pro_feature_clicked', {
+      feature: featureKey,
+      code: selectedCodeDetails?.code || medNecSearchedCode || '',
+    });
+    setGateModal({ open: true, mode: 'upgrade_required', featureLabel });
+  };
+
   const trackEvent = (eventName: string, params: Record<string, any> = {}) => {
     sendAnalyticsEvent(eventName, params);
   };
@@ -165,6 +179,10 @@ export default function CodingAssistant() {
   }, []);
 
   const handleLocalityChange = async (locId: string) => {
+    if (locId && showProPreviewGate) {
+      openProFeatureGate('gpci_locality', 'exact 2027 Medicare fees for all 109 US GPCI localities');
+      return;
+    }
     setSelectedLocality(locId);
     if (selectedCodeType === 'CPT' && selectedCodeDetails?.code) {
       const fees = await getFeeSchedule([selectedCodeDetails.code], locId || undefined);
@@ -1145,27 +1163,35 @@ export default function CodingAssistant() {
                         )}
                       </div>
                       {selectedFee.source === 'MPFS_2027' && localities.length > 0 && (
-                        <select
-                          aria-label="Select Medicare GPCI Locality"
-                          value={selectedLocality}
-                          onChange={(e) => handleLocalityChange(e.target.value)}
-                          style={{
-                            background: 'rgba(15, 23, 42, 0.9)',
-                            border: '1px solid rgba(59, 130, 246, 0.4)',
-                            color: '#e2e8f0',
-                            borderRadius: '6px',
-                            padding: '5px 10px',
-                            fontSize: '0.78rem',
-                            maxWidth: '240px',
-                          }}
-                        >
-                          <option value="">National Average (CY 2027)</option>
-                          {localities.map((l) => (
-                            <option key={l.id} value={l.id}>
-                              {l.state} — {l.name}
-                            </option>
-                          ))}
-                        </select>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                          {showProPreviewGate && (
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 7px', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(245, 158, 11, 0.5)', color: '#fbbf24', letterSpacing: '0.03em' }}>
+                              PRO · 109 LOCALITIES
+                            </span>
+                          )}
+                          <select
+                            aria-label="Select Medicare GPCI Locality"
+                            value={selectedLocality}
+                            onChange={(e) => handleLocalityChange(e.target.value)}
+                            style={{
+                              background: 'rgba(15, 23, 42, 0.9)',
+                              border: showProPreviewGate ? '1px solid rgba(245, 158, 11, 0.55)' : '1px solid rgba(59, 130, 246, 0.4)',
+                              color: '#e2e8f0',
+                              borderRadius: '6px',
+                              padding: '5px 10px',
+                              fontSize: '0.78rem',
+                              maxWidth: '240px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <option value="">National Average (CY 2027)</option>
+                            {localities.map((l) => (
+                              <option key={l.id} value={l.id}>
+                                {showProPreviewGate ? '🔒 ' : ''}{l.state} — {l.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       )}
                     </div>
                     <div style={{ display: 'flex', gap: '40px', marginTop: '12px', flexWrap: 'wrap' }}>
@@ -1217,37 +1243,105 @@ export default function CodingAssistant() {
                     <div style={{ marginTop: '10px', fontSize: '0.82rem', color: '#fde68a', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.3)', padding: '8px 10px', borderRadius: '6px' }}>
                       <strong>JW / JZ Wastage Rule:</strong> Single-dose vials require Modifier <strong>JZ</strong> (zero drug wasted) or a separate line with Modifier <strong>JW</strong> (discarded amount) + 11-digit NDC in Box 24D.
                     </div>
-                    <DrugUnitCalculator
-                      hcpcsCode={selectedEnrichment.drugPricing.hcpcs_code}
-                      aspPrice={selectedEnrichment.drugPricing.asp_price}
-                      billingUnitStr={selectedEnrichment.drugPricing.unit}
-                      mueLimit={selectedEnrichment.mue?.mue_value ?? null}
-                      onSendLinesToClaim={handleSendDrugLinesToClaim}
-                    />
+                    {showProPreviewGate ? (
+                      <div style={{ position: 'relative', marginTop: '12px', borderRadius: '8px', overflow: 'hidden' }}>
+                        <div style={{ filter: 'blur(4px)', pointerEvents: 'none', userSelect: 'none', opacity: 0.55 }} aria-hidden="true">
+                          <DrugUnitCalculator
+                            hcpcsCode={selectedEnrichment.drugPricing.hcpcs_code}
+                            aspPrice={selectedEnrichment.drugPricing.asp_price}
+                            billingUnitStr={selectedEnrichment.drugPricing.unit}
+                            mueLimit={selectedEnrichment.mue?.mue_value ?? null}
+                          />
+                        </div>
+                        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '16px', textAlign: 'center', background: 'rgba(2, 6, 23, 0.68)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '8px' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fbbf24', fontSize: '0.86rem', fontWeight: 800 }}>
+                            <Icon.Lock size={14} /> Pro Tool: Interactive JW / JZ Wastage Calculator
+                          </div>
+                          <p style={{ margin: 0, fontSize: '0.78rem', color: '#e2e8f0', maxWidth: '340px' }}>
+                            Auto-calculate exact billable units, JW discarded waste lines, MUE warnings &amp; ASP+6% reimbursement.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => openProFeatureGate('jw_jz_calculator', 'the interactive J-Code JW/JZ wastage calculator')}
+                            style={{ marginTop: '2px', background: 'linear-gradient(90deg, #f59e0b 0%, #ea580c 100%)', color: '#fff', border: 'none', borderRadius: '7px', padding: '7px 15px', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', boxShadow: '0 6px 18px rgba(245, 158, 11, 0.3)' }}
+                          >
+                            Unlock Pro ($20/mo) →
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <DrugUnitCalculator
+                        hcpcsCode={selectedEnrichment.drugPricing.hcpcs_code}
+                        aspPrice={selectedEnrichment.drugPricing.asp_price}
+                        billingUnitStr={selectedEnrichment.drugPricing.unit}
+                        mueLimit={selectedEnrichment.mue?.mue_value ?? null}
+                        onSendLinesToClaim={handleSendDrugLinesToClaim}
+                      />
+                    )}
                   </div>
                 )}
 
                 {selectedCodeType === 'CPT' && selectedEnrichment?.ndcCrosswalk && selectedEnrichment.ndcCrosswalk.length > 0 && (
                   <div className="ca-detail-section" style={{ marginTop: '14px', padding: '14px 16px', background: 'rgba(15, 23, 42, 0.7)', border: '1px solid rgba(99, 102, 241, 0.35)', borderRadius: '10px' }}>
-                    <h4 style={{ margin: '0 0 10px', color: '#a5b4fc' }}>Official CMS FDA NDC-to-HCPCS Crosswalk (Box 24D Shaded Line)</h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
-                      {selectedEnrichment.ndcCrosswalk.map((row) => (
-                        <div key={row.ndc_code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '8px 10px', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', fontSize: '0.83rem' }}>
-                          <div>
-                            <strong style={{ color: '#fff', fontFamily: 'monospace' }}>N4{row.ndc_code}</strong>{' '}
-                            <span style={{ color: '#cbd5e1' }}>— {row.drug_name}</span>
-                            {row.strength && <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>Units: {row.strength} • Dosage: {row.dosage_form || 'Standard'}</div>}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                      <h4 style={{ margin: 0, color: '#a5b4fc' }}>
+                        Official CMS FDA NDC-to-HCPCS Crosswalk ({selectedEnrichment.ndcCrosswalk.length} Verified Box 24D NDCs)
+                      </h4>
+                      {showProPreviewGate && (
+                        <span style={{ fontSize: '0.68rem', fontWeight: 800, padding: '2px 8px', borderRadius: '999px', background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(245, 158, 11, 0.5)', color: '#fbbf24' }}>
+                          PRO FEATURE
+                        </span>
+                      )}
+                    </div>
+                    {showProPreviewGate ? (
+                      <div style={{ position: 'relative', borderRadius: '8px', overflow: 'hidden', minHeight: '148px' }}>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', filter: 'blur(4.5px)', pointerEvents: 'none', userSelect: 'none', opacity: 0.55 }} aria-hidden="true">
+                          {selectedEnrichment.ndcCrosswalk.slice(0, 3).map((row) => (
+                            <div key={row.ndc_code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', padding: '8px 10px', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', fontSize: '0.83rem' }}>
+                              <div>
+                                <strong style={{ color: '#fff', fontFamily: 'monospace' }}>N4{row.ndc_code}</strong>{' '}
+                                <span style={{ color: '#cbd5e1' }}>— {row.drug_name}</span>
+                              </div>
+                              <span style={{ padding: '4px 10px', borderRadius: '5px', background: 'rgba(99, 102, 241, 0.2)', color: '#c7d2fe', fontSize: '0.75rem' }}>Copy Box 24D</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '7px', padding: '14px', textAlign: 'center', background: 'rgba(2, 6, 23, 0.72)', border: '1px solid rgba(99, 102, 241, 0.45)', borderRadius: '8px' }}>
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fff', fontSize: '0.88rem', fontWeight: 800 }}>
+                            <Icon.Lock size={14} color="#fbbf24" /> Unlock All {selectedEnrichment.ndcCrosswalk.length} Verified 11-Digit Box 24D NDCs
                           </div>
+                          <p style={{ margin: 0, fontSize: '0.77rem', color: '#cbd5e1', maxWidth: '360px' }}>
+                            View exact HIPAA 5-4-2 NDC codes ({selectedEnrichment.ndcCrosswalk[0]?.drug_name}) &amp; 1-click Box 24D shaded-line copy.
+                          </p>
                           <button
                             type="button"
-                            onClick={() => handleCopyCode(`N4${row.ndc_code} UN1`)}
-                            style={{ padding: '4px 10px', borderRadius: '5px', border: '1px solid rgba(99, 102, 241, 0.45)', background: 'rgba(99, 102, 241, 0.16)', color: '#c7d2fe', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
+                            onClick={() => openProFeatureGate('ndc_crosswalk', 'all verified 11-digit Box 24D NDC crosswalks & 1-click copy')}
+                            style={{ marginTop: '2px', background: 'linear-gradient(90deg, #f59e0b 0%, #ea580c 100%)', color: '#fff', border: 'none', borderRadius: '7px', padding: '7px 15px', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer', boxShadow: '0 6px 18px rgba(245, 158, 11, 0.3)' }}
                           >
-                            {copiedCode === `N4${row.ndc_code} UN1` ? '✓ Copied' : 'Copy Box 24D'}
+                            Unlock Pro — Instant Access →
                           </button>
                         </div>
-                      ))}
-                    </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '220px', overflowY: 'auto' }}>
+                        {selectedEnrichment.ndcCrosswalk.map((row) => (
+                          <div key={row.ndc_code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap', padding: '8px 10px', background: 'rgba(255,255,255,0.03)', borderRadius: '6px', fontSize: '0.83rem' }}>
+                            <div>
+                              <strong style={{ color: '#fff', fontFamily: 'monospace' }}>N4{row.ndc_code}</strong>{' '}
+                              <span style={{ color: '#cbd5e1' }}>— {row.drug_name}</span>
+                              {row.strength && <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>Units: {row.strength} • Dosage: {row.dosage_form || 'Standard'}</div>}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyCode(`N4${row.ndc_code} UN1`)}
+                              style={{ padding: '4px 10px', borderRadius: '5px', border: '1px solid rgba(99, 102, 241, 0.45)', background: 'rgba(99, 102, 241, 0.16)', color: '#c7d2fe', fontSize: '0.75rem', fontWeight: 600, cursor: 'pointer' }}
+                            >
+                              {copiedCode === `N4${row.ndc_code} UN1` ? '✓ Copied' : 'Copy Box 24D'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -1754,7 +1848,9 @@ export default function CodingAssistant() {
 
                 {(() => {
                   const filtered = medNecResults.filter(icd => icd.toLowerCase().includes(medNecFilter.toLowerCase()));
-                  const visible = filtered.slice(0, medNecVisibleCount);
+                  const freePreviewCount = 3;
+                  const visible = showProPreviewGate ? filtered.slice(0, freePreviewCount) : filtered.slice(0, medNecVisibleCount);
+                  const lockedCount = showProPreviewGate ? Math.max(0, filtered.length - freePreviewCount) : 0;
                   return (
                     <>
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', maxHeight: '400px', overflowY: 'auto', paddingRight: '8px' }}>
@@ -1780,7 +1876,33 @@ export default function CodingAssistant() {
                           </div>
                         )}
                       </div>
-                      {filtered.length > medNecVisibleCount && (
+                      {lockedCount > 0 && (
+                        <div style={{ position: 'relative', marginTop: '14px', borderRadius: '10px', overflow: 'hidden', minHeight: '132px' }}>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', padding: '12px', filter: 'blur(4.5px)', pointerEvents: 'none', userSelect: 'none', opacity: 0.5 }} aria-hidden="true">
+                            {filtered.slice(freePreviewCount, freePreviewCount + 24).map((icd) => (
+                              <span key={icd} style={{ background: 'rgba(15,23,42,0.85)', padding: '6px 12px', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.1)', color: '#f8fafc', fontSize: '0.9rem', fontFamily: 'monospace' }}>
+                                {icd}
+                              </span>
+                            ))}
+                          </div>
+                          <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px', padding: '16px', textAlign: 'center', background: 'rgba(2, 6, 23, 0.76)', border: '1px solid rgba(251, 191, 36, 0.45)', borderRadius: '10px' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#fff', fontSize: '0.94rem', fontWeight: 800 }}>
+                              <Icon.Lock size={15} color="#fbbf24" /> +{lockedCount} More Medicare LCD-Covered ICD-10 Codes for CPT {medNecSearchedCode}
+                            </div>
+                            <p style={{ margin: 0, fontSize: '0.8rem', color: '#cbd5e1', maxWidth: '420px' }}>
+                              Unlock the complete list of {filtered.length} Medicare-approved diagnosis codes, instant filtering &amp; unlimited lookups.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => openProFeatureGate('mednec_full_lcd_list', `all ${filtered.length} Medicare LCD-covered ICD-10 codes for CPT ${medNecSearchedCode}`)}
+                              style={{ marginTop: '2px', background: 'linear-gradient(90deg, #f59e0b 0%, #ea580c 100%)', color: '#fff', border: 'none', borderRadius: '8px', padding: '8px 18px', fontSize: '0.84rem', fontWeight: 800, cursor: 'pointer', boxShadow: '0 6px 20px rgba(245, 158, 11, 0.35)' }}
+                            >
+                              Unlock All {filtered.length} ICD-10 Codes with Pro →
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                      {!showProPreviewGate && filtered.length > medNecVisibleCount && (
                         <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: '#94a3b8', fontSize: '0.85rem' }}>
                           <span>Showing {visible.length} of {filtered.length} approved ICD-10 codes (click any code for description)</span>
                           <button
