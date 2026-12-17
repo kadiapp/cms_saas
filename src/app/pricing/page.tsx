@@ -466,9 +466,40 @@ function PricingContent() {
         </div>
       </div>
 
+      {/* 14-Day Money-Back Guarantee & Trust Strip */}
+      <div style={{
+        marginTop: '36px',
+        padding: '20px 24px',
+        borderRadius: '14px',
+        background: 'rgba(16, 185, 129, 0.08)',
+        border: '1px solid rgba(16, 185, 129, 0.35)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: '16px',
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: '260px' }}>
+          <Icon.Shield size={26} color="#10b981" style={{ flexShrink: 0 }} />
+          <div>
+            <div style={{ fontSize: '1.02rem', fontWeight: 800, color: '#fff' }}>
+              14-Day 100% Money-Back Guarantee · Cancel Anytime in 1 Click
+            </div>
+            <div style={{ fontSize: '0.86rem', color: '#cbd5e1', marginTop: '3px' }}>
+              Try ClaimPilot Pro or Clinic Team risk-free. Not satisfied within 14 days? Request a full refund with zero hassle.
+            </div>
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '14px', flexWrap: 'wrap', fontSize: '0.84rem', fontWeight: 700 }}>
+          <Link href="/refund-policy" style={{ color: '#34d399', textDecoration: 'none' }}>Refund Policy →</Link>
+          <Link href="/terms" style={{ color: '#93c5fd', textDecoration: 'none' }}>Subscription Terms →</Link>
+          <Link href="/contact" style={{ color: '#e2e8f0', textDecoration: 'none' }}>Contact Support →</Link>
+        </div>
+      </div>
+
       {/* Clinic FAQ */}
       <div style={{
-        marginTop: '60px',
+        marginTop: '36px',
         display: 'grid',
         gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
         gap: '20px',
@@ -476,15 +507,15 @@ function PricingContent() {
         {[
           {
             q: 'Can my clinic pay with a business credit card?',
-            a: 'Yes. PayPal checkout accepts both PayPal accounts and direct Debit/Credit Cards (Visa, Mastercard, Amex) with instant expense-ready receipts.',
+            a: 'Yes. Checkout accepts Visa, Mastercard, American Express, Discover, and PayPal (no PayPal account required for card payment) with instant expense-ready receipts.',
           },
           {
-            q: 'Can I cancel anytime?',
-            a: 'Yes. You can cancel in 1 click directly from Workspace Settings -> Billing, and you keep Pro access through the end of your paid period.',
+            q: 'What is your refund & cancellation policy?',
+            a: 'Every first-time Pro or Clinic Team purchase is backed by a 14-day 100% money-back guarantee. You can also cancel recurring plans in 1 click inside Settings -> Billing.',
           },
           {
-            q: 'Are the 2026 CMS databases updated?',
-            a: 'Yes. Pro includes live access to 2026 Medicare Physician Fee Schedules, 15,060 MUE unit limits, NCCI bundling pairs, and 3,400+ LCD medical necessity lists.',
+            q: 'Are the 2027 CMS databases included?',
+            a: 'Yes. Pro includes official 2027-Q1 CMS data: CY 2027 MPFS (RVU27A) with all 109 US GPCI localities, 2027-Q1 Part B ASP drug pricing & JW/JZ calculator, 7,642 NDCs, 15,578 MUE limits, 1.73M 2027-Q1 NCCI pairs, and 3,415 Medicare LCDs.',
           },
         ].map((faq, i) => (
           <div

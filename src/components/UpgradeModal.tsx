@@ -362,9 +362,22 @@ export default function UpgradeModal({
               marginTop: '10px',
               textAlign: 'center',
               fontSize: '0.78rem',
-              color: '#64748b',
+              color: '#94a3b8',
+              lineHeight: 1.5,
             }}>
-              Pay with Visa, Mastercard, Amex, Discover, or PayPal — no PayPal account required for card checkout.
+              <div style={{ color: '#34d399', fontWeight: 700, marginBottom: '4px' }}>
+                ✓ 14-Day 100% Money-Back Guarantee · Cancel Anytime in 1 Click
+              </div>
+              <div>
+                Pay with Visa, Mastercard, Amex, Discover, or PayPal — no PayPal account required for card checkout.
+              </div>
+              <div style={{ marginTop: '4px', fontSize: '0.74rem' }}>
+                <a href="/refund-policy" style={{ color: '#60a5fa', textDecoration: 'none' }}>Refund Policy</a>
+                {' · '}
+                <a href="/terms" style={{ color: '#60a5fa', textDecoration: 'none' }}>Subscription Terms</a>
+                {' · '}
+                <a href="/contact" style={{ color: '#60a5fa', textDecoration: 'none' }}>Need Help?</a>
+              </div>
             </div>
           </div>
         )}

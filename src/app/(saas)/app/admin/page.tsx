@@ -14,6 +14,7 @@ export default function AdminDashboard() {
   const [paywallEnabled, setPaywallEnabled] = useState<boolean>(false);
   const [togglingPaywall, setTogglingPaywall] = useState<boolean>(false);
   const [waitlist, setWaitlist] = useState<any[]>([]);
+  const [messages, setMessages] = useState<any[]>([]);
   const [activities, setActivities] = useState<any[]>([]);
   const [stats, setStats] = useState({
     pdfExports: 0,
@@ -49,6 +50,19 @@ export default function AdminDashboard() {
       const pwData = await pwRes.json();
       if (typeof pwData?.paywallEnabled === 'boolean') {
         setPaywallEnabled(pwData.paywallEnabled);
+      }
+    } catch {}
+
+    // 0b. Fetch Customer Support Inbox Messages
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        const msgRes = await fetch('/api/contact', {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: 'no-store',
+        });
+        const msgData = await msgRes.json();
+        if (Array.isArray(msgData?.messages)) setMessages(msgData.messages);
       }
     } catch {}
 
@@ -198,6 +212,10 @@ export default function AdminDashboard() {
 
       <div className="admin-stats-grid">
         <div className="glass-card stat-card">
+          <span className="stat-title">Support Messages</span>
+          <span className="stat-value" style={{ color: messages.length > 0 ? '#38bdf8' : undefined }}>{messages.length}</span>
+        </div>
+        <div className="glass-card stat-card">
           <span className="stat-title">Waitlist Signups</span>
           <span className="stat-value">{waitlist.length}</span>
         </div>
@@ -208,6 +226,65 @@ export default function AdminDashboard() {
         <div className="glass-card stat-card">
           <span className="stat-title">Recent PDF Exports</span>
           <span className="stat-value">{stats.pdfExports}</span>
+        </div>
+      </div>
+
+      <div className="admin-section">
+        <h2>Customer Messages &amp; Support Inbox ({messages.length})</h2>
+        <div className="glass-card" style={{ overflowX: 'auto' }}>
+          <table className="admin-table">
+            <thead>
+              <tr>
+                <th>Date / Ticket</th>
+                <th>Customer &amp; Email</th>
+                <th>Category</th>
+                <th>Message</th>
+                <th>Reply</th>
+              </tr>
+            </thead>
+            <tbody>
+              {messages.length === 0 ? (
+                <tr><td colSpan={5} style={{ textAlign: 'center', padding: '2rem', color: '#64748b' }}>No customer messages yet. Messages sent via /contact appear here instantly.</td></tr>
+              ) : (
+                messages.map((msg) => {
+                  const d = msg.details || {};
+                  const replySubject = encodeURIComponent(`Re: ${d.subject || 'Your 1500 Claim Billing Inquiry'} [${d.ticket_id || ''}]`);
+                  return (
+                    <tr key={msg.id}>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: '0.82rem' }}>
+                        <div style={{ fontWeight: 700, color: '#38bdf8' }}>{d.ticket_id || 'TICKET'}</div>
+                        <div style={{ color: '#94a3b8' }}>{new Date(msg.created_at).toLocaleString()}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 700, color: '#fff' }}>{d.name || 'Visitor'}</div>
+                        <div style={{ fontSize: '0.84rem', color: '#60a5fa' }}>{d.email || '-'}</div>
+                        {d.company && <div style={{ fontSize: '0.76rem', color: '#94a3b8' }}>{d.company}</div>}
+                      </td>
+                      <td>
+                        <span style={{ fontSize: '0.74rem', fontWeight: 700, padding: '3px 8px', borderRadius: '999px', background: d.category === 'refund' ? 'rgba(239,68,68,0.18)' : d.category === 'team_quote' ? 'rgba(16,185,129,0.18)' : 'rgba(59,130,246,0.18)', color: d.category === 'refund' ? '#fca5a5' : d.category === 'team_quote' ? '#6ee7b7' : '#93c5fd', textTransform: 'uppercase' }}>
+                          {d.category || 'general'}
+                        </span>
+                      </td>
+                      <td style={{ maxWidth: '420px', fontSize: '0.86rem', color: '#e2e8f0', lineHeight: 1.45 }}>
+                        <div style={{ fontWeight: 700, marginBottom: '4px', color: '#fff' }}>{d.subject}</div>
+                        <div style={{ whiteSpace: 'pre-wrap' }}>{d.message}</div>
+                      </td>
+                      <td>
+                        {d.email && (
+                          <a
+                            href={`mailto:${d.email}?subject=${replySubject}`}
+                            style={{ display: 'inline-block', padding: '6px 12px', borderRadius: '7px', background: '#2563eb', color: '#fff', textDecoration: 'none', fontSize: '0.8rem', fontWeight: 700, whiteSpace: 'nowrap' }}
+                          >
+                            Reply Email →
+                          </a>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 
